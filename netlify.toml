@@ -1,0 +1,10 @@
+# Netlify: the website only. The API and relay run elsewhere (see render.yaml).
+# The NEXT_PUBLIC_ settings are added in Netlify under Site configuration >
+# Environment variables; they are read when the site is built.
+[build]
+  base = "apps/web"
+  command = "pnpm build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"

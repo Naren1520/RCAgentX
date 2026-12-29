@@ -1,0 +1,65 @@
+# Render blueprint: the API and the relay as two Docker web services.
+# In Render choose New > Blueprint and pick this repository. Values marked
+# "sync: false" are asked for there and are never stored in git.
+#
+# On the free plan a service sleeps after 15 minutes without traffic and both
+# share 750 hours a month. Change "plan" to "starter" for always-on.
+services:
+  - type: web
+    name: rcagentx-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: API_ADDR
+        value: ":10000"
+      - key: APP_ENV
+        value: production
+      # Render's own proxy reaches the service from a private address.
+      - key: TRUSTED_PROXIES
+        value: 10.0.0.0/8
+      - key: SUPABASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      # The website's address, e.g. https://your-site.netlify.app
+      - key: WEB_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      # Optional: payments. Leave empty and nobody can pay for a plan.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+
+  - type: web
+    name: rcagentx-relay
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./apps/relay/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: RELAY_ADDR
+        value: ":10000"
+      - key: APP_ENV
+        value: production
+      - key: TRUSTED_PROXIES
+        value: 10.0.0.0/8
+      - key: SUPABASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
