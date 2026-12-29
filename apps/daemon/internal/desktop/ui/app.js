@@ -52,10 +52,9 @@
       $("folder").textContent = view.folder || "No folder chosen yet";
       $("folder").className = "path" + (view.folder ? "" : " empty");
       $("choose-folder").textContent = view.folder ? "Change" : "Choose";
-      setSwitch("edits-switch", view.allow_edits);
-      $("edits-note").textContent = view.allow_edits
-        ? "On: agents can create, edit and delete files in the project folder."
-        : "Off: agents can read the project but cannot change anything.";
+      var permission = permissionNotes[view.permission] ? view.permission : "read-only";
+      Object.keys(permissionNotes).forEach(function (mode) { setSwitch("permission-" + mode, mode === permission); });
+      $("permission-note").textContent = permissionNotes[permission];
       setSwitch("autostart-switch", view.autostart);
       $("device-name").textContent = view.device_name;
       $("version").textContent = view.version === "dev" ? "Development build" : "Version " + view.version;
@@ -66,6 +65,12 @@
       if (b.id !== "problem-close") b.disabled = busy;
     });
   }
+
+  var permissionNotes = {
+    "read-only": "Agents can read the project but cannot change anything.",
+    "ask": "Before an agent changes a file or runs a command, it asks you on the website, and waits four minutes for an answer. No answer means no. Works with Claude Code; other agents stay read only.",
+    "accept-edits": "Agents can create, edit and delete files in the project folder without asking.",
+  };
 
   function setSwitch(id, on) { $(id).setAttribute("aria-checked", on ? "true" : "false"); }
 
@@ -130,7 +135,9 @@
   on("sign-out", function () { return api.SignOut(); });
   on("power-switch", function () { return api.SetEnabled($("power-switch").getAttribute("aria-checked") !== "true"); });
   on("choose-folder", function () { return api.ChooseFolder(); });
-  on("edits-switch", function () { return api.SetAllowEdits(!view.allow_edits); });
+  Object.keys(permissionNotes).forEach(function (mode) {
+    on("permission-" + mode, function () { return api.SetPermission(mode); });
+  });
   on("autostart-switch", function () { return api.SetAutostart(!view.autostart); });
   on("refresh-agents", function () { return api.RefreshAgents(); });
 
@@ -174,13 +181,13 @@
     }
     var name = new URLSearchParams(location.search).get("preview") || "on";
     var base = {
-      phase: "on", device_name: "DESKTOP-K7QM2", folder: "C:\\Users\\naren\\projects\\storefront", allow_edits: false, working: 0,
+      phase: "on", device_name: "DESKTOP-K7QM2", folder: "C:\\Users\\naren\\projects\\storefront", permission: "read-only", working: 0,
       agents: [{ name: "claude", label: "Claude Code", version: "2.1.4", available: true }, { name: "codex", label: "Codex", available: false, note: "Not installed." }],
       needs_install: false, install_path: "C:\\Users\\naren\\AppData\\Local\\Programs\\RCAgentX\\RCAgentX.exe", autostart: true, version: "1.0.0", platform: "windows",
     };
     var screens = {
       on: {}, off: { phase: "off" }, connecting: { phase: "connecting", problem: { code: "offline", title: "Not connected.", detail: "The RCAgentX server did not answer. Check this laptop's internet connection. It keeps trying by itself." } },
-      working: { working: 2, allow_edits: true }, "signed-out": { phase: "signed_out", device_name: "" },
+      working: { working: 2, permission: "accept-edits" }, ask: { permission: "ask" }, "signed-out": { phase: "signed_out", device_name: "" },
       "signing-in": { phase: "signing_in", code: "K7QM2XPD", code_expires_at: new Date(Date.now() + 9 * 60000).toISOString() },
       install: { needs_install: true, phase: "signed_out" }, "no-folder": { phase: "off", folder: "", problem: { code: "folder", title: "Choose a project folder.", detail: "Agents work inside one folder on this laptop. Choose it to switch on." } },
       removed: { phase: "signed_out", problem: { code: "removed", title: "This laptop was removed from your account.", detail: "Someone removed it on the website. Sign in again to reconnect it." } },
@@ -191,7 +198,7 @@
       State: function () { return Object.assign({}, fake); }, onView: function () {},
       SignIn: function () { return result(screens["signing-in"]); }, CancelSignIn: function () { return result({ phase: "signed_out" }); },
       SignOut: function () { return result({ phase: "signed_out" }); }, SetEnabled: function (v) { return result({ phase: v ? "on" : "off" }); },
-      ChooseFolder: function () { return result({}); }, SetAllowEdits: function (v) { return result({ allow_edits: v }); },
+      ChooseFolder: function () { return result({}); }, SetPermission: function (v) { return result({ permission: v }); },
       SetAutostart: function (v) { return result({ autostart: v }); }, RefreshAgents: function () { return result({}); },
       Install: function () { return result({ needs_install: false }); }, OpenSignInPage: function () {}, OpenLogs: function () {}, CopyCode: function () { return true; },
     };

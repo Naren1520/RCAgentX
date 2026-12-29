@@ -40,6 +40,23 @@ export function Terms() {
         </p>
       </Section>
 
+      <Section title="Paid plans">
+        <ul>
+          <li>A paid plan is charged every month, in advance, through Razorpay, until you stop renewing.</li>
+          <li>
+            You can stop renewing at any time on the Plan and usage page. You keep the plan until the end of the month
+            you have paid for and are not charged again.
+          </li>
+          <li>Payments already made are not refunded, except where the law requires it.</li>
+          <li>
+            If you change to another paid plan, the new one starts and is charged that day, and the time left on the
+            old one is not refunded.
+          </li>
+          <li>If a renewal payment fails, Razorpay tries again. If it keeps failing, your account moves to the free plan.</li>
+          <li>We may change a price. A new price applies only to subscriptions started after the change.</li>
+        </ul>
+      </Section>
+
       <Section title="What you must not do">
         <ul>
           <li>Reach or control a computer you are not allowed to.</li>

@@ -31,6 +31,13 @@ type Config struct {
 	LiveKitSecret    string
 	VoiceGrantSecret string
 
+	// Payments are optional: without these nobody can pay for a plan here.
+	RazorpayKeyID         string
+	RazorpayKeySecret     string
+	RazorpayWebhookSecret string
+	// RazorpayAPIURL is only for testing against a stand-in on this machine.
+	RazorpayAPIURL string
+
 	// TrustedProxies are the networks our reverse proxy connects from.
 	TrustedProxies []string
 
@@ -53,10 +60,20 @@ func LoadConfig() (Config, error) {
 		LiveKitSecret:    r.Optional("LIVEKIT_API_SECRET", ""),
 		VoiceGrantSecret: r.Optional("VOICE_GRANT_SECRET", ""),
 		MetricsAddr:      r.Optional("API_METRICS_ADDR", ""),
+
+		RazorpayKeyID:         r.Optional("RAZORPAY_KEY_ID", ""),
+		RazorpayKeySecret:     r.Optional("RAZORPAY_KEY_SECRET", ""),
+		RazorpayWebhookSecret: r.Optional("RAZORPAY_WEBHOOK_SECRET", ""),
+		RazorpayAPIURL:        r.Optional("RAZORPAY_API_URL", ""),
 	}
 	cfg.AllowedOrigins = r.List("ALLOWED_ORIGINS", cfg.WebURL)
 	if v := r.Optional("TRUSTED_PROXIES", ""); v != "" {
 		cfg.TrustedProxies = strings.Split(v, ",")
+	}
+	// Card and bank details never pass through us, but the keys do go to this
+	// address, so it may only be Razorpay itself or a test stand-in here.
+	if u := cfg.RazorpayAPIURL; u != "" && !strings.HasPrefix(u, "http://localhost:") && !strings.HasPrefix(u, "http://127.0.0.1:") {
+		return Config{}, errors.New("RAZORPAY_API_URL may only point at a test stand-in on this machine; leave it empty to use Razorpay")
 	}
 	return cfg, r.Err()
 }

@@ -42,6 +42,8 @@ const (
 	TypeSessionHistory = "session.history"
 	TypeSessionPrompt  = "session.prompt"
 	TypeSessionStop    = "session.stop"
+	// The person's answer to a permission.request.
+	TypePermissionDecision = "permission.decision"
 
 	// Daemon -> browser (forwarded by the relay).
 	TypeAgentsListResult     = "agents.list.result"
@@ -49,6 +51,10 @@ const (
 	TypeSessionHistoryResult = "session.history.result"
 	TypeSessionUpdated       = "session.updated"
 	TypeSessionEvent         = "session.event"
+	// An agent wants to do something that needs the person's OK.
+	TypePermissionRequest = "permission.request"
+	// A request was answered or ran out of time; stop showing it.
+	TypePermissionResolved = "permission.resolved"
 
 	// Either direction.
 	TypeError = "error"
@@ -61,6 +67,15 @@ var BrowserToDevice = map[string]bool{
 	TypeSessionHistory: true,
 	TypeSessionPrompt:  true,
 	TypeSessionStop:    true,
+
+	TypePermissionDecision: true,
+}
+
+// PersonOnly lists the types that must come from the signed-in person's own
+// browser. The voice assistant acts for the person but is a language model
+// listening to speech, so it may not answer permission requests for them.
+var PersonOnly = map[string]bool{
+	TypePermissionDecision: true,
 }
 
 // DeviceToBrowser lists the only types a daemon may send to browsers.
@@ -71,6 +86,9 @@ var DeviceToBrowser = map[string]bool{
 	TypeSessionUpdated:       true,
 	TypeSessionEvent:         true,
 	TypeError:                true,
+
+	TypePermissionRequest:  true,
+	TypePermissionResolved: true,
 }
 
 type AuthPayload struct {
@@ -119,6 +137,8 @@ type Session struct {
 	Title     string    `json:"title"`
 	Status    string    `json:"status"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Waiting is how many actions the agent is waiting for an answer on.
+	Waiting int `json:"waiting,omitempty"`
 }
 
 type SessionsListResult struct {
@@ -132,6 +152,7 @@ const (
 	KindTool      = "tool"      // the agent used a tool
 	KindResult    = "result"    // the agent finished a turn
 	KindError     = "error"
+	KindApproval  = "approval" // the person allowed or refused an action
 )
 
 // Event is one entry in a session transcript.
@@ -150,6 +171,39 @@ type SessionRef struct {
 type SessionHistoryResult struct {
 	Session Session `json:"session"`
 	Events  []Event `json:"events"`
+	// Waiting are the actions still waiting for an answer.
+	Waiting []PermissionRequest `json:"waiting,omitempty"`
+}
+
+// PermissionRequest asks the person whether an agent may do one thing. It is
+// only sent when the laptop's owner chose "ask me" on the laptop itself.
+type PermissionRequest struct {
+	ID        string    `json:"id"`
+	SessionID string    `json:"session_id"`
+	Tool      string    `json:"tool"`             // "Bash", "Edit", ...
+	Summary   string    `json:"summary"`          // the command or file, on one line
+	Detail    string    `json:"detail,omitempty"` // the full request, shortened if long
+	ExpiresAt time.Time `json:"expires_at"`       // unanswered by then means no
+}
+
+// PermissionDecision is the person's answer.
+type PermissionDecision struct {
+	ID        string `json:"id"`
+	SessionID string `json:"session_id"`
+	Allow     bool   `json:"allow"`
+}
+
+// Permission outcomes.
+const (
+	OutcomeAllowed = "allowed"
+	OutcomeDenied  = "denied"
+	OutcomeExpired = "expired" // nobody answered in time, or the turn ended
+)
+
+type PermissionResolved struct {
+	ID        string `json:"id"`
+	SessionID string `json:"session_id"`
+	Outcome   string `json:"outcome"`
 }
 
 type SessionPrompt struct {

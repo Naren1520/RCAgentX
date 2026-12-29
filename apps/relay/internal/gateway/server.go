@@ -42,16 +42,17 @@ type DeviceAuth interface {
 }
 
 type Server struct {
-	hub         *Hub
-	verifier    TokenVerifier
-	devices     DeviceAuth
-	originHosts []string
+	hub             *Hub
+	verifier        TokenVerifier
+	devices         DeviceAuth
+	originHosts     []string
+	revalidateEvery time.Duration
 }
 
 // NewServer builds the gateway. allowedOrigins are full origins such as
 // "https://app.example.com"; browsers from any other origin are refused.
 func NewServer(hub *Hub, verifier TokenVerifier, devices DeviceAuth, allowedOrigins []string) *Server {
-	s := &Server{hub: hub, verifier: verifier, devices: devices}
+	s := &Server{hub: hub, verifier: verifier, devices: devices, revalidateEvery: revalidateInterval}
 	for _, o := range allowedOrigins {
 		if u, err := url.Parse(o); err == nil && u.Host != "" {
 			s.originHosts = append(s.originHosts, u.Host)
@@ -104,7 +105,7 @@ func (s *Server) HandleBrowser(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	ok, _ := protocol.New(protocol.TypeAuthOK, env.ID, "", protocol.AuthOKPayload{Online: s.hub.onlineDevices(c.userID, c.scope)})
+	ok, _ := protocol.New(protocol.TypeAuthOK, env.ID, "", protocol.AuthOKPayload{Online: s.hub.onlineDevices(ctx, c.userID, c.scope)})
 	c.sendEnvelope(ok)
 
 	// The connection may not outlive the access token. The browser sends a
@@ -145,12 +146,16 @@ func (s *Server) HandleBrowser(w http.ResponseWriter, r *http.Request) {
 				c.sendEnvelope(protocol.NewError(env.ID, "", "invalid_request", "Choose a laptop first."))
 				continue
 			}
+			if user.DeviceScope != "" && protocol.PersonOnly[env.Type] {
+				c.sendEnvelope(protocol.NewError(env.ID, env.DeviceID, "forbidden", "Only the account's owner can answer that, on the website."))
+				continue
+			}
 			if user.DeviceScope != "" && env.DeviceID != user.DeviceScope {
 				c.sendEnvelope(protocol.NewError(env.ID, env.DeviceID, "forbidden", "This call can only reach the laptop it was started for."))
 				continue
 			}
 			raw, _ := json.Marshal(env)
-			if err := s.hub.toDevice(c.userID, env.DeviceID, raw); err != nil {
+			if err := s.hub.toDevice(ctx, c.userID, env.DeviceID, raw); err != nil {
 				c.sendEnvelope(protocol.NewError(env.ID, env.DeviceID, "device_offline",
 					"That laptop is offline. Check that it is awake and the daemon is running."))
 			}
@@ -186,12 +191,12 @@ func (s *Server) HandleDevice(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 
 	c := newClient(ws, id.UserID, id.DeviceID)
-	s.hub.addDevice(c)
-	s.announce(c, true)
+	s.hub.addDevice(ctx, c)
+	s.hub.announce(c, true)
 	slog.Info("device connected", "device_id", c.deviceID)
 	defer func() {
 		if s.hub.removeDevice(c) {
-			s.announce(c, false)
+			s.hub.announce(c, false)
 		}
 		slog.Info("device disconnected", "device_id", c.deviceID, "reason", c.closeReason())
 	}()
@@ -229,9 +234,10 @@ func (s *Server) HandleDevice(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// revalidate drops the connection soon after the device is revoked.
+// revalidate drops the connection soon after the device is revoked. It runs
+// on the relay copy that holds the connection, so it needs no coordination.
 func (s *Server) revalidate(ctx context.Context, c *client) {
-	t := time.NewTicker(revalidateInterval)
+	t := time.NewTicker(s.revalidateEvery)
 	defer t.Stop()
 	for {
 		select {
@@ -249,12 +255,6 @@ func (s *Server) revalidate(ctx context.Context, c *client) {
 			}
 		}
 	}
-}
-
-func (s *Server) announce(c *client, online bool) {
-	env, _ := protocol.New(protocol.TypePresence, "", c.deviceID, protocol.PresencePayload{Online: online})
-	raw, _ := json.Marshal(env)
-	s.hub.toBrowsers(c.userID, c.deviceID, raw)
 }
 
 func (s *Server) verifyAuth(env protocol.Envelope) (authn.User, error) {

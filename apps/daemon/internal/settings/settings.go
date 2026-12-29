@@ -13,10 +13,33 @@ import (
 type Settings struct {
 	// WorkDir is the project folder agents work in. Empty until chosen.
 	WorkDir string `json:"work_dir"`
-	// AllowEdits lets agents change files in WorkDir. Off means read-only.
-	AllowEdits bool `json:"allow_edits"`
+	// Permission is what agents may do in WorkDir: "read-only", "ask" (ask on
+	// the phone before each change) or "accept-edits". Empty means read-only.
+	Permission string `json:"permission,omitempty"`
+	// AllowEdits is how older versions saved "accept-edits".
+	AllowEdits bool `json:"allow_edits,omitempty"`
 	// Enabled is the on/off switch: whether the laptop should be reachable.
 	Enabled bool `json:"enabled"`
+}
+
+// Permissions, most restrictive first. They match the agents package's modes.
+const (
+	ReadOnly    = "read-only"
+	Ask         = "ask"
+	AcceptEdits = "accept-edits"
+)
+
+// Mode is the permission in force. Anything unrecognised is read-only.
+func (s Settings) Mode() string {
+	switch s.Permission {
+	case ReadOnly, Ask, AcceptEdits:
+		return s.Permission
+	case "":
+		if s.AllowEdits {
+			return AcceptEdits
+		}
+	}
+	return ReadOnly
 }
 
 func path(dir string) string { return filepath.Join(dir, "settings.json") }

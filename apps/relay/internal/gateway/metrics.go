@@ -6,7 +6,11 @@ import (
 	"rcagentx/packages/common/observe"
 )
 
-var relayed = observe.Counter("rcagentx_relay_messages_total", "Messages passed along by the relay.", "direction")
+var (
+	relayed = observe.Counter("rcagentx_relay_messages_total", "Messages passed along by the relay.", "direction")
+	// op is to_device, to_browser, presence or takeover.
+	busFailures = observe.Counter("rcagentx_relay_bus_failures_total", "Messages and presence updates that could not reach other relay copies.", "op")
+)
 
 // RegisterMetrics exposes the hub's live connection counts.
 func RegisterMetrics(h *Hub) {
@@ -18,5 +22,11 @@ func RegisterMetrics(h *Hub) {
 	observe.Gauge(name, help, prometheus.Labels{"kind": "browser"}, func() float64 {
 		_, browsers := h.Counts()
 		return float64(browsers)
+	})
+	observe.Gauge("rcagentx_relay_bus_up", "1 when other relay copies can be reached, 0 when the shared bus is down.", nil, func() float64 {
+		if _, healthy := h.BusStatus(); healthy {
+			return 1
+		}
+		return 0
 	})
 }

@@ -6,6 +6,7 @@ const processors = [
   { name: "LiveKit", does: "Carries the audio of a voice call between your browser and our voice assistant." },
   { name: "Sarvam AI", does: "Turns your speech into text and the assistant's replies into speech during a call." },
   { name: "Anthropic", does: "Runs the Claude model that decides what the voice assistant says and does." },
+  { name: "Razorpay", does: "Takes payment when you pay for a plan." },
   { name: "Sentry", does: "Receives reports when our software fails, so we can fix it." },
 ];
 
@@ -30,6 +31,10 @@ export function Privacy() {
           <li>
             <strong>Your paired laptops.</strong> The name you gave each laptop, its operating system, when it was paired
             and when it was last connected. We keep only a hash of the laptop&rsquo;s access token, not the token.
+          </li>
+          <li>
+            <strong>Your plan and usage.</strong> Which plan your account is on, and when each voice call started and
+            ended, so that the limits of the plan can be applied.
           </li>
           <li>
             <strong>Pairing codes.</strong> A code and the laptop name while a pairing is in progress. Codes expire after
@@ -63,9 +68,18 @@ export function Privacy() {
             saved transcripts and the settings.
           </li>
           <li>
-            <strong>Recordings of calls.</strong> We do not record or keep the audio or the text of voice calls.
+            <strong>Recordings of calls.</strong> We do not record or keep the audio or the text of voice calls. We do
+            keep when each call started and ended and which laptop it was for, to count the voice minutes in your plan.
           </li>
         </ul>
+      </Section>
+
+      <Section title="Payments">
+        <p>
+          If you pay for a plan, you enter your card or bank details on Razorpay, not on our site. We never see or store
+          them. Razorpay receives your email address so it can send receipts. We keep which plan you are on, what you
+          pay, when it renews, and Razorpay&apos;s reference for your subscription.
+        </p>
       </Section>
 
       <Section title="Voice calls">

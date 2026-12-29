@@ -27,6 +27,12 @@ type client struct {
 	deviceID string // empty for browsers
 	scope    string // browsers only: if set, the one device this connection may see
 
+	// Devices only. connID names this connection in shared presence. seq
+	// orders it against other connections of the same device on any relay
+	// copy; zero means not yet claimed. seq is guarded by the hub's lock.
+	connID string
+	seq    uint64
+
 	closeOnce sync.Once
 	done      chan struct{}
 	mu        sync.Mutex

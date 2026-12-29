@@ -54,7 +54,45 @@ On Windows the app installs for the current user into `%LOCALAPPDATA%\Programs\R
 
 ### Growing past one server
 
-The API and the website keep no state and can run as many copies as needed behind a load balancer. The relay keeps live connections in memory, so it must stay a single copy until it is given a shared message bus; that is the first thing to build before adding relay servers.
+One server is enough to start. When it is not, every service can run as several copies behind a load balancer.
+
+The API and the website keep no state. Run as many copies as you need. Nothing else changes.
+
+The relay holds the open connections, so its copies must be able to pass messages to each other. They do that through one shared Redis server:
+
+- A browser can be connected to one relay and its laptop to another. The message travels through Redis.
+- Redis also holds the list of laptops that are online. Each relay renews its own entries every 15 seconds. If a relay dies, its laptops drop off the list within 45 seconds and reconnect to another relay.
+- If a laptop reconnects and lands on a different relay, the old connection is closed. There is never more than one per laptop.
+- The load balancer needs WebSocket support and nothing else. It does not need sticky sessions.
+
+To turn it on:
+
+1. Set `REDIS_PASSWORD` in `.env` to a long random value (`openssl rand -hex 32`).
+2. Set `RELAY_BUS_URL=redis://:<that password>@redis:6379/0` in `.env`.
+3. Start the stack with `--profile scale` added. This starts Redis next to the other services. It has no public port and stores nothing on disk.
+4. Start more relays, for example `docker compose --env-file .env --profile scale up -d --scale relay=3`.
+
+Every relay must have the same `RELAY_BUS_URL`. A relay with an empty `RELAY_BUS_URL` works alone and cannot see the others.
+
+For relays on several servers, use one Redis that all of them can reach over a private network, or a hosted Redis. Use a `rediss://` address there so the connection is encrypted. Never open Redis to the internet. Treat `RELAY_BUS_URL` as a secret: it contains the password.
+
+If Redis goes down:
+
+- The relays keep running and reconnect by themselves. Do not restart them.
+- A browser and a laptop on the same relay keep working.
+- A browser and a laptop on different relays cannot reach each other until Redis is back. The browser shows the laptop as offline.
+- Messages sent between relays during the outage are lost. Nothing is stored in Redis, so there is nothing to restore afterwards.
+
+What to watch:
+
+- `GET /healthz` on the relay shows `"bus": {"kind": "redis", "connected": true}`. It still answers 200 when Redis is down, so the relay is not restarted for it.
+- `rcagentx_relay_bus_up` is 1 when the relay can reach Redis and 0 when it cannot.
+- `rcagentx_relay_bus_failures_total` counts messages and presence updates that could not reach the other relays.
+
+Limits to know about:
+
+- The limit of 10 open tabs per account is counted on each relay, not across all of them.
+- One Redis server carries all traffic between relays. That is enough for a long time. Past it, the next step is Redis Cluster or NATS; the relay's bus is a small interface (`apps/relay/internal/bus`) made to be swapped.
 
 ## Email
 
@@ -80,9 +118,25 @@ Create one Sentry project and put its DSN in:
 
 Set `APP_ENV=production` (and `NEXT_PUBLIC_APP_ENV=production`) so reports are labelled. Every error-level log line from the API and relay becomes a report. Reports never include request bodies, cookies, headers or prompts. Turn on email or Slack alerts for new issues in Sentry's alert settings.
 
+## Plans, limits and voice minutes
+
+Plans (price, laptops, voice minutes a month, longest call), who is on which plan, and the switch and cost for hosted voice are all edited in the admin app; the API picks changes up within 30 seconds. Everyone without a subscription is on the plan marked as default. An administrator can also put an account on a plan by hand.
+
+### Taking payments
+
+People pay for a plan through Razorpay, monthly, until they stop renewing. To switch it on:
+
+1. In the Razorpay dashboard, turn on Subscriptions (in test mode and in live mode) and create API keys.
+2. Add a webhook pointing at `https://api.<your domain>/v1/billing/webhook`, type a long random secret, and tick every `subscription.*` event.
+3. Put the key id, key secret and webhook secret in `deploy/.env` as `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`, then restart the API. With any of them empty, paying stays switched off.
+
+Prices come from the plans in the admin app. Changing a price applies to new subscribers; people already paying keep their price. When an administrator removes or replaces a paid subscription, the API tells Razorpay to stop charging within a minute. Refunds are made in the Razorpay dashboard. Try everything with test keys first: Razorpay's test cards work, and "Charge this now" in its dashboard plays a renewal or a failed payment.
+
+Voice minutes are counted from when a call starts until it ends. So that a call whose browser tab was simply closed stops counting, add a webhook in the LiveKit project settings pointing at `https://api.<your domain>/v1/voice/webhook`, signed with the same API key as `LIVEKIT_API_KEY`. Without it such a call counts up to its full allowed length.
+
 ## Metrics and alerts
 
-Start the stack with `--profile monitoring` to run Prometheus with `monitoring/prometheus.yml`; it is reachable only from the server itself, on port 9090. `monitoring/alerts.yml` has the alert rules: a service down, server errors, slow requests, every laptop dropping at once, and pairing-code guessing. Send them somewhere a person will see with Alertmanager.
+Start the stack with `--profile monitoring` to run Prometheus with `monitoring/prometheus.yml`; it is reachable only from the server itself, on port 9090. `monitoring/alerts.yml` has the alert rules: a service down, server errors, slow requests, every laptop dropping at once, a relay copy losing Redis, and pairing-code guessing. Send them somewhere a person will see with Alertmanager.
 
 The metrics ports must not be reachable from the internet.
 

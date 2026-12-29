@@ -4,6 +4,7 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"rcagentx/apps/daemon/internal/agents"
+	"rcagentx/apps/daemon/internal/approvals"
 	"rcagentx/packages/common/protocol"
 )
 
@@ -27,6 +29,9 @@ const (
 	maxEvents      = 2000
 	maxRunning     = 4
 	maxSessions    = 200
+	// maxWaiting bounds the questions one session can have open at once.
+	maxWaiting = 8
+	maxDetail  = 4000
 )
 
 // Error is a failure that should be shown to the person on the phone.
@@ -65,6 +70,16 @@ type Manager struct {
 	running  int
 	notify   Notify
 	rootCtx  context.Context
+
+	// Set only in "ask" mode.
+	approvals *approvals.Server
+	waiting   map[string]*question
+}
+
+// question is one action an agent is waiting for an answer on.
+type question struct {
+	req    protocol.PermissionRequest
+	answer chan bool // buffered: the first answer wins
 }
 
 // NewManager loads saved sessions from dir. Agents run inside workDir with
@@ -76,6 +91,18 @@ func NewManager(ctx context.Context, dir, workDir, mode string, registry *agents
 	m := &Manager{
 		dir: dir, workDir: workDir, mode: mode, registry: registry,
 		sessions: map[string]*session{}, notify: func(string, any) {}, rootCtx: ctx,
+		waiting: map[string]*question{},
+	}
+	if mode == agents.ModeAsk {
+		srv, err := approvals.Start(m.ask)
+		if err != nil {
+			return nil, err
+		}
+		m.approvals = srv
+		go func() {
+			<-ctx.Done()
+			srv.Close()
+		}()
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -98,6 +125,7 @@ func NewManager(ctx context.Context, dir, workDir, mode string, registry *agents
 		if s.Meta.Status == protocol.StatusRunning {
 			s.Meta.Status = protocol.StatusIdle // the daemon was stopped mid-turn
 		}
+		s.Meta.Waiting = 0
 		m.sessions[s.Meta.ID] = &s
 	}
 	return m, nil
@@ -142,7 +170,112 @@ func (m *Manager) History(id string) (protocol.SessionHistoryResult, error) {
 	}
 	events := make([]protocol.Event, len(s.Events))
 	copy(events, s.Events)
-	return protocol.SessionHistoryResult{Session: s.Meta, Events: events}, nil
+	res := protocol.SessionHistoryResult{Session: s.Meta, Events: events}
+	for _, q := range m.waiting {
+		if q.req.SessionID == id {
+			res.Waiting = append(res.Waiting, q.req)
+		}
+	}
+	sort.Slice(res.Waiting, func(i, j int) bool { return res.Waiting[i].ExpiresAt.Before(res.Waiting[j].ExpiresAt) })
+	return res, nil
+}
+
+// ask puts an agent's permission question to the person and waits. No answer
+// in time, a stopped turn, or anything unexpected all mean no.
+func (m *Manager) ask(ctx context.Context, q approvals.Question) approvals.Answer {
+	m.mu.Lock()
+	s, ok := m.sessions[q.SessionID]
+	if !ok || s.Meta.Status != protocol.StatusRunning {
+		m.mu.Unlock()
+		return approvals.Answer{Reason: "This session is not running, so nothing can be approved."}
+	}
+	if s.Meta.Waiting >= maxWaiting {
+		m.mu.Unlock()
+		return approvals.Answer{Reason: "Too many actions are already waiting for an answer. Ask for fewer at a time."}
+	}
+	w := &question{
+		req: protocol.PermissionRequest{
+			ID: uuid.NewString(), SessionID: q.SessionID, Tool: truncateRunes(q.Tool, 80),
+			Summary: agents.DescribeInput(q.Input), Detail: detail(q.Input),
+			ExpiresAt: time.Now().Add(approvals.AnswerWithin).UTC(),
+		},
+		answer: make(chan bool, 1),
+	}
+	m.waiting[w.req.ID] = w
+	s.Meta.Waiting++
+	m.notify(protocol.TypePermissionRequest, w.req)
+	m.notify(protocol.TypeSessionUpdated, s.Meta)
+	m.mu.Unlock()
+
+	timer := time.NewTimer(approvals.AnswerWithin)
+	defer timer.Stop()
+	outcome, reason := protocol.OutcomeExpired, "Nobody answered in time, so this was not allowed."
+	select {
+	case allow := <-w.answer:
+		outcome, reason = protocol.OutcomeDenied, "The owner of this laptop said no to this. Do not try another way to do the same thing; ask what they would like instead."
+		if allow {
+			outcome = protocol.OutcomeAllowed
+		}
+	case <-timer.C:
+	case <-ctx.Done(): // the agent stopped waiting
+		reason = "The request was withdrawn."
+	case <-m.rootCtx.Done():
+		reason = "RCAgentX was switched off."
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.waiting, w.req.ID)
+	s.Meta.Waiting = max(0, s.Meta.Waiting-1)
+	what := w.req.Tool
+	if w.req.Summary != "" {
+		what += ": " + w.req.Summary
+	}
+	switch outcome {
+	case protocol.OutcomeAllowed:
+		m.appendLocked(s, protocol.KindApproval, "Allowed "+what, w.req.Tool)
+	case protocol.OutcomeDenied:
+		m.appendLocked(s, protocol.KindApproval, "Refused "+what, w.req.Tool)
+	default:
+		m.appendLocked(s, protocol.KindApproval, "Not answered, so not allowed. "+what, w.req.Tool)
+	}
+	m.notify(protocol.TypePermissionResolved, protocol.PermissionResolved{ID: w.req.ID, SessionID: q.SessionID, Outcome: outcome})
+	m.notify(protocol.TypeSessionUpdated, s.Meta)
+	m.saveLocked(s)
+	return approvals.Answer{Allow: outcome == protocol.OutcomeAllowed, Reason: reason}
+}
+
+// Decide records the person's answer to a waiting question.
+func (m *Manager) Decide(d protocol.PermissionDecision) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.waiting[d.ID]
+	if !ok || w.req.SessionID != d.SessionID {
+		return userErr("not_found", "That request was already answered or ran out of time.")
+	}
+	select {
+	case w.answer <- d.Allow:
+	default: // someone else answered a moment ago
+		return userErr("not_found", "That request was already answered.")
+	}
+	return nil
+}
+
+// detail is the full request as readable JSON, shortened if long.
+func detail(input json.RawMessage) string {
+	var buf bytes.Buffer
+	if len(input) == 0 || json.Indent(&buf, input, "", "  ") != nil {
+		return ""
+	}
+	return truncateRunes(buf.String(), maxDetail)
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // Prompt sends text to a session, creating the session when req.SessionID is
@@ -198,11 +331,21 @@ func (m *Manager) Prompt(req protocol.SessionPrompt) (protocol.Session, error) {
 	m.saveLocked(s)
 
 	runReq := agents.RunRequest{Prompt: text, WorkDir: m.workDir, Mode: m.mode, ResumeID: s.ResumeID}
-	go m.run(ctx, s, adapter, runReq)
+	release := func() {}
+	if m.approvals != nil {
+		// If this fails the agent simply cannot ask, and stays read-only.
+		if ep, done, err := m.approvals.Open(s.Meta.ID); err == nil {
+			runReq.Approval, release = &agents.Approval{URL: ep.URL, Token: ep.Token}, done
+		} else {
+			slog.Error("approvals are unavailable for this turn", "err", err)
+		}
+	}
+	go m.run(ctx, s, adapter, runReq, release)
 	return s.Meta, nil
 }
 
-func (m *Manager) run(ctx context.Context, s *session, adapter agents.Adapter, req agents.RunRequest) {
+func (m *Manager) run(ctx context.Context, s *session, adapter agents.Adapter, req agents.RunRequest, release func()) {
+	defer release() // the run's approvals key stops working
 	var (
 		resumeID string
 		err      error

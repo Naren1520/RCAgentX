@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"rcagentx/apps/relay/internal/bus"
 	"rcagentx/apps/relay/internal/deviceauth"
 	"rcagentx/apps/relay/internal/gateway"
 	"rcagentx/packages/common/authn"
@@ -61,6 +62,8 @@ func run() error {
 	jwtSecret := r.Optional("SUPABASE_JWT_SECRET", "")
 	voiceSecret := r.Optional("VOICE_GRANT_SECRET", "")
 	metricsAddr := r.Optional("RELAY_METRICS_ADDR", "")
+	// May hold a password: never log it.
+	busURL := r.Optional("RELAY_BUS_URL", "")
 	origins := r.List("ALLOWED_ORIGINS", r.Optional("WEB_URL", "http://localhost:3000"))
 	if err := r.Err(); err != nil {
 		return err
@@ -99,7 +102,26 @@ func run() error {
 		}
 	}
 
-	hub := gateway.NewHub()
+	// Empty RELAY_BUS_URL: this is the only relay copy. Otherwise the copies
+	// find each other through the Redis server it names.
+	relayBus, err := bus.Open(busURL)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := relayBus.Close(); err != nil {
+			slog.Warn("relay bus did not close cleanly", "err", err)
+		}
+	}()
+	hub := gateway.NewSharedHub(relayBus)
+	if err := hub.Start(ctx); err != nil {
+		return err
+	}
+	hubDone := make(chan struct{})
+	go func() {
+		defer close(hubDone)
+		hub.Run(ctx)
+	}()
 	gateway.RegisterMetrics(hub)
 	observe.ServeMetrics(ctx, metricsAddr)
 	gw := gateway.NewServer(hub, gateway.GrantVerifier{Users: verifier, Grants: grants}, deviceauth.NewStore(db), origins)
@@ -113,7 +135,13 @@ func run() error {
 	mux.Handle("GET /ws/device", connLimiter.ByIP(http.HandlerFunc(gw.HandleDevice)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		devices, browsers := hub.Counts()
-		httpx.JSON(w, http.StatusOK, map[string]any{"status": "ok", "devices": devices, "browsers": browsers})
+		// The bus state is reported, not enforced: a copy that lost the bus
+		// still serves its own connections and must not be restarted for it.
+		busName, busOK := hub.BusStatus()
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"status": "ok", "devices": devices, "browsers": browsers,
+			"bus": map[string]any{"kind": busName, "connected": busOK},
+		})
 	})
 
 	// No read/write timeouts: WebSocket connections are long lived and are
@@ -142,5 +170,9 @@ func run() error {
 	slog.Info("shutting down")
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelShutdown()
-	return srv.Shutdown(shutdownCtx)
+	err = srv.Shutdown(shutdownCtx)
+	stop()
+	// The hub marks its laptops offline for the other copies before it ends.
+	<-hubDone
+	return err
 }

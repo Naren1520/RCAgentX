@@ -105,6 +105,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .field .path.empty { font-family: var(--sans); font-size: 14px; color: var(--moss); }
 .setting { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .setting-name { font-weight: 600; }
+.setting.stacked { display: block; }
+/* One of three: joined squares, the chosen one filled like a switched-on switch */
+.choice { display: flex; margin: 10px 0 8px; border: 1px solid var(--ink); border-radius: var(--radius); overflow: hidden; }
+.choice button { flex: 1; min-height: 38px; padding: 0 6px; border: 0; border-left: 1px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.choice button:first-child { border-left: 0; }
+.choice button[aria-checked="true"] { background: var(--signal); font-weight: 600; }
+.choice button:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+.choice button:disabled { opacity: 0.5; cursor: not-allowed; }
 .heading-row { display: flex; align-items: baseline; justify-content: space-between; margin-top: 18px; padding-top: 2px; border-top: 1px solid var(--line); }
 .heading-row h2 { margin-top: 18px; }
 

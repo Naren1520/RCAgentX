@@ -6,6 +6,7 @@ Run in production:           python main.py start
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ from livekit.plugins import anthropic, sarvam, silero
 
 from rcagentx_voice import config
 from rcagentx_voice.agent import LaptopAgent
+from rcagentx_voice.limits import WARNING_SECONDS, call_limit, warning_delay
 from rcagentx_voice.relay import RelayClient, RelayError
 
 AGENT_NAME = "rcagentx-voice"  # must match AgentName in apps/api/internal/voice
@@ -71,6 +73,7 @@ async def entrypoint(ctx: JobContext) -> None:
         meta = json.loads(ctx.job.metadata or "{}")
         grant, device_id = str(meta["grant"]), str(meta["device_id"])
         device_name = str(meta.get("device_name") or "your laptop")[:80]
+        limit = call_limit(meta)
     except (ValueError, KeyError, TypeError):
         log.error("job has no usable call metadata; leaving the room")
         ctx.shutdown(reason="bad metadata")
@@ -145,6 +148,31 @@ async def entrypoint(ctx: JobContext) -> None:
             "then check what is going on with list_work and give a brief summary."
         )
     session.generate_reply(instructions=opening)
+
+    # The caller's plan sets how long a call may last. The API counts the time
+    # until the room closes, so the room is closed here when the limit is up.
+    if limit is not None:
+
+        async def end_at_limit() -> None:
+            await asyncio.sleep(warning_delay(limit))
+            session.generate_reply(
+                instructions="Tell the caller, in one short sentence, that the call time in their plan is "
+                "almost used up and the call will end in a few seconds."
+            )
+            await asyncio.sleep(min(limit, WARNING_SECONDS))
+            log.info("call reached its plan limit; closing the room")
+            try:
+                await ctx.delete_room()
+            except Exception:  # noqa: BLE001 - leaving is the fallback whatever went wrong
+                log.warning("could not close the room; leaving it instead")
+                ctx.shutdown(reason="call limit")
+
+        timer = asyncio.create_task(end_at_limit())
+
+        async def cancel_timer() -> None:
+            timer.cancel()
+
+        ctx.add_shutdown_callback(cancel_timer)
 
 
 if __name__ == "__main__":

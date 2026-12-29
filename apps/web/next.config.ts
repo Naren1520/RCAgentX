@@ -17,7 +17,16 @@ const livekitHttp = livekit.replace(/^ws/, "http");
 // Error reports go to the Sentry host named in the DSN.
 const sentry = origin(process.env.NEXT_PUBLIC_SENTRY_DSN);
 
-// The browser may only talk to this site, Supabase Auth, our API, our relay, LiveKit and Sentry.
+// Paying for a plan opens Razorpay's checkout: its script, its frame, and the
+// calls and images that frame's loader makes from this page.
+const razorpay = {
+  script: "https://checkout.razorpay.com",
+  frame: "https://api.razorpay.com https://checkout.razorpay.com",
+  connect: "https://api.razorpay.com https://lumberjack.razorpay.com",
+  img: "https://*.razorpay.com",
+};
+
+// The browser may only talk to this site, Supabase Auth, our API, our relay, LiveKit, Sentry and Razorpay.
 const connect = [
   "'self'",
   origin(process.env.NEXT_PUBLIC_SUPABASE_URL),
@@ -27,6 +36,7 @@ const connect = [
   livekit,
   livekitHttp,
   sentry,
+  razorpay.connect,
   dev ? "ws://localhost:* http://localhost:7880" : "",
 ]
   .filter(Boolean)
@@ -35,9 +45,10 @@ const connect = [
 const csp = [
   "default-src 'self'",
   // Next.js needs inline bootstrap scripts; dev mode also needs eval.
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""} ${razorpay.script}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  `img-src 'self' data: ${razorpay.img}`,
+  `frame-src ${razorpay.frame}`,
   "font-src 'self'",
   "media-src 'self' blob: mediastream:",
   `connect-src ${connect}`,

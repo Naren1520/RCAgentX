@@ -167,9 +167,9 @@ func (a *App) ChooseFolder() Result {
 	return a.result(err)
 }
 
-// SetAllowEdits chooses whether agents may change files.
-func (a *App) SetAllowEdits(allow bool) Result {
-	_, err := a.opts.Engine.SetAllowEdits(allow)
+// SetPermission chooses what agents may do: "read-only", "ask" or "accept-edits".
+func (a *App) SetPermission(mode string) Result {
+	_, err := a.opts.Engine.SetPermission(mode)
 	return a.result(err)
 }
 

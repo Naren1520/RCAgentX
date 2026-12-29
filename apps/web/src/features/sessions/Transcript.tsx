@@ -24,6 +24,8 @@ function Entry({ event }: { event: SessionEvent }) {
           {event.text}
         </li>
       );
+    case "approval":
+      return <li className="border-l-2 border-ink pl-3 text-sm break-words">{event.text}</li>;
     case "result":
       return (
         <li className="flex items-center gap-3 text-sm text-moss">
@@ -35,13 +37,13 @@ function Entry({ event }: { event: SessionEvent }) {
   }
 }
 
-export function Transcript({ events, working }: { events: SessionEvent[]; working: boolean }) {
+export function Transcript({ events, working, waiting }: { events: SessionEvent[]; working: boolean; waiting: boolean }) {
   const end = useRef<HTMLDivElement>(null);
   const last = events.at(-1)?.seq;
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [last, working]);
+  }, [last, working, waiting]);
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6" aria-live="polite">
@@ -52,7 +54,7 @@ export function Transcript({ events, working }: { events: SessionEvent[]; workin
         {working && (
           <li className="flex items-center gap-2 text-sm text-moss">
             <span aria-hidden className="size-2.5 animate-pulse bg-signal outline outline-1 outline-ink" />
-            Working…
+            {waiting ? "Waiting for your answer below…" : "Working…"}
           </li>
         )}
       </ol>

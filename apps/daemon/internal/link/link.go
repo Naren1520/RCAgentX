@@ -254,5 +254,22 @@ func (l *Link) handle(ctx context.Context, env protocol.Envelope) {
 		if err := l.sessions.Stop(ref.SessionID); err != nil {
 			l.fail(env.ID, err)
 		}
+
+	case protocol.TypePermissionDecision:
+		var d protocol.PermissionDecision
+		if json.Unmarshal(env.Payload, &d) != nil || d.ID == "" {
+			l.fail(env.ID, badPayload)
+			return
+		}
+		if err := l.sessions.Decide(d); err != nil {
+			l.fail(env.ID, err)
+			return
+		}
+		// Tell the sender it arrived; everyone hears the outcome separately.
+		outcome := protocol.OutcomeDenied
+		if d.Allow {
+			outcome = protocol.OutcomeAllowed
+		}
+		l.push(protocol.TypePermissionResolved, env.ID, protocol.PermissionResolved{ID: d.ID, SessionID: d.SessionID, Outcome: outcome})
 	}
 }

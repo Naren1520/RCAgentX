@@ -187,7 +187,7 @@ func TestSignInThenChooseFolderConnects(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = waitFor(t, f.e, "connection", phase(PhaseOn))
-	if s.Folder != filepath.Clean(f.work) || s.AllowEdits || s.Problem != nil {
+	if s.Folder != filepath.Clean(f.work) || s.Permission != "read-only" || s.Problem != nil {
 		t.Fatalf("unexpected state %+v", s)
 	}
 	if f.relay.tokens[0] != token {

@@ -23,10 +23,19 @@ import (
 const (
 	ModeReadOnly    = "read-only"    // the agent can read and answer, not change anything
 	ModeAcceptEdits = "accept-edits" // the agent may edit files in the work folder
+	// ModeAsk: the agent asks the person, on their phone, before each action
+	// that needs permission. Agents that cannot ask stay read-only.
+	ModeAsk = "ask"
 )
 
 // ValidMode reports whether m is a supported permission mode.
-func ValidMode(m string) bool { return m == ModeReadOnly || m == ModeAcceptEdits }
+func ValidMode(m string) bool { return m == ModeReadOnly || m == ModeAcceptEdits || m == ModeAsk }
+
+// Approval is where an agent run sends its permission questions.
+type Approval struct {
+	URL   string // on this machine only
+	Token string // works for this run only
+}
 
 // RunRequest is one prompt for an agent.
 type RunRequest struct {
@@ -34,6 +43,8 @@ type RunRequest struct {
 	WorkDir  string
 	Mode     string
 	ResumeID string // the agent's own conversation id from an earlier turn
+	// Approval is set in ModeAsk when questions can be put to the person.
+	Approval *Approval
 }
 
 // Emit reports progress while the agent works.

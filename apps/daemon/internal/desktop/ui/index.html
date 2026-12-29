@@ -90,12 +90,14 @@
         </div>
         <p class="note">Agents work inside this folder and nowhere else on the laptop.</p>
 
-        <div class="setting">
-          <div>
-            <p class="setting-name">Let agents change files</p>
-            <p class="note" id="edits-note"></p>
+        <div class="setting stacked">
+          <p class="setting-name" id="permission-label">What agents may do</p>
+          <div class="choice" role="radiogroup" aria-labelledby="permission-label">
+            <button type="button" role="radio" aria-checked="false" id="permission-read-only">Read only</button>
+            <button type="button" role="radio" aria-checked="false" id="permission-ask">Ask me first</button>
+            <button type="button" role="radio" aria-checked="false" id="permission-accept-edits">Allow changes</button>
           </div>
-          <button type="button" class="switch" id="edits-switch" role="switch" aria-checked="false" aria-label="Let agents change files"><span></span></button>
+          <p class="note" id="permission-note"></p>
         </div>
 
         <div class="setting">

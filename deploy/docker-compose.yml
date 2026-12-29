@@ -7,6 +7,9 @@
 #
 # Postgres and sign-in live in the hosted Supabase project; voice calls use a
 # hosted LiveKit project. Nothing here stores data except Caddy's certificates.
+#
+# Profiles: `voice` (voice calls), `monitoring` (Prometheus) and `scale`
+# (Redis, for running more than one relay).
 name: rcagentx
 
 x-service: &service
@@ -79,6 +82,37 @@ services:
     tmpfs: [/tmp]
     depends_on:
       relay: { condition: service_healthy }
+
+  # Only needed to run more than one relay: it carries messages between them
+  # and remembers which laptops are online. It keeps nothing on disk, and it
+  # is reachable only from the other services, never from outside.
+  redis:
+    image: redis:7-alpine
+    profiles: [scale]
+    restart: unless-stopped
+    user: redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        [ -n "$$REDIS_PASSWORD" ] || { echo "REDIS_PASSWORD is not set in .env" >&2; exit 1; }
+        exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no \
+          --maxmemory 256mb --maxmemory-policy noeviction
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+    networks: [internal]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/data]
 
   prometheus:
     image: prom/prometheus:latest

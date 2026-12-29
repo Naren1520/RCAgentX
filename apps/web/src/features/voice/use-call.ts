@@ -9,7 +9,7 @@ export type CallStatus = "idle" | "connecting" | "live";
 export type AssistantState = "joining" | "listening" | "thinking" | "speaking";
 export type Snippet = { id: number; title: string; content: string };
 
-type VoiceSession = { url: string; token: string; room: string };
+type VoiceSession = { url: string; token: string; room: string; max_seconds: number };
 
 const SNIPPET_TOPIC = "rcagentx.snippet";
 const AGENT_STATE = "lk.agent.state";
@@ -56,6 +56,7 @@ export function useCall(onUnavailable?: (deviceId: string) => boolean) {
   const [problem, setProblem] = useState<string>();
 
   const roomRef = useRef<Room | null>(null);
+  const roomName = useRef<string>(undefined);
   const joinTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const nextId = useRef(1);
   const fallback = useRef(onUnavailable);
@@ -71,6 +72,11 @@ export function useCall(onUnavailable?: (deviceId: string) => boolean) {
       room.removeAllListeners();
       void room.disconnect();
     }
+    // Tell the server the call is over so its time stops counting now. If
+    // this does not get through, the server ends the call by itself.
+    const name = roomName.current;
+    roomName.current = undefined;
+    if (name) void api("/v1/voice/session/end", { method: "POST", body: { room: name } }).catch(() => undefined);
     setStatus("idle");
     setDeviceId(undefined);
     setAssistant("joining");
@@ -133,7 +139,11 @@ export function useCall(onUnavailable?: (deviceId: string) => boolean) {
 
       try {
         const session = await api<VoiceSession>("/v1/voice/session", { method: "POST", body: { device_id: device } });
-        if (!current()) return;
+        if (!current()) {
+          void api("/v1/voice/session/end", { method: "POST", body: { room: session.room } }).catch(() => undefined);
+          return;
+        }
+        roomName.current = session.room;
         await room.connect(session.url, session.token);
         await room.localParticipant.setMicrophoneEnabled(true);
         await room.startAudio();
@@ -150,6 +160,12 @@ export function useCall(onUnavailable?: (deviceId: string) => boolean) {
         if (!current()) return;
         teardown();
         if (serviceUnavailable(error) && fallback.current?.(device)) return;
+        // Out of plan minutes: say so, and carry on in the free voice mode.
+        if (error instanceof ApiError && error.code === "voice_limit") {
+          fallback.current?.(device);
+          setProblem(error.message);
+          return;
+        }
         setProblem(
           micMessage(error) ??
             (error instanceof ApiError ? error.message : "Could not connect the call. Check your connection and try again."),

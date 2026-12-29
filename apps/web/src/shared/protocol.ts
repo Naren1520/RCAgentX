@@ -20,14 +20,26 @@ export type Agent = {
   note?: string;
 };
 
-export type AgentsListResult = { agents: Agent[]; work_dir: string; permission_mode: "read-only" | "accept-edits" };
+export type AgentsListResult = { agents: Agent[]; work_dir: string; permission_mode: "read-only" | "ask" | "accept-edits" };
 
 export type SessionStatus = "idle" | "running" | "failed";
 
-export type Session = { id: string; agent: string; title: string; status: SessionStatus; updated_at: string };
+export type Session = { id: string; agent: string; title: string; status: SessionStatus; updated_at: string; waiting?: number };
 
-export type EventKind = "user" | "assistant" | "tool" | "result" | "error";
+export type EventKind = "user" | "assistant" | "tool" | "result" | "error" | "approval";
 
 export type SessionEvent = { seq: number; time: string; kind: EventKind; text?: string; tool?: string };
 
-export type SessionHistoryResult = { session: Session; events: SessionEvent[] };
+export type SessionHistoryResult = { session: Session; events: SessionEvent[]; waiting?: PermissionRequest[] };
+
+/** An agent asks whether it may do one thing. Sent only when the laptop is set to "ask me first". */
+export type PermissionRequest = {
+  id: string;
+  session_id: string;
+  tool: string;
+  summary: string;
+  detail?: string;
+  expires_at: string;
+};
+
+export type PermissionResolved = { id: string; session_id: string; outcome: "allowed" | "denied" | "expired" };

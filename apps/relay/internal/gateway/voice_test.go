@@ -52,6 +52,13 @@ func TestVoiceGrantIsLimitedToOneLaptop(t *testing.T) {
 		t.Fatalf("dev-one should get the request, got %s", env.Type)
 	}
 
+	// Answering an agent's permission request is for the person, not the
+	// voice assistant: refused even for its own laptop, and never delivered.
+	send(t, voice, protocol.TypePermissionDecision, "p1", "dev-one", protocol.PermissionDecision{ID: "x", SessionID: "y", Allow: true})
+	if env := recv(t, voice); env.Type != protocol.TypeError || env.ID != "p1" || !strings.Contains(string(env.Payload), "forbidden") {
+		t.Fatalf("want forbidden error for a permission answer, got %s %s", env.Type, env.Payload)
+	}
+
 	// The same account's other laptop: refused, and never delivered.
 	send(t, voice, protocol.TypeSessionsList, "r2", "dev-two", nil)
 	if env := recv(t, voice); env.Type != protocol.TypeError || env.ID != "r2" || !strings.Contains(string(env.Payload), "forbidden") {

@@ -5,7 +5,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { listDevices, platformName, removeDevice, type Device } from "@/features/devices/api";
 import { messageOf } from "@/shared/api";
-import type { AgentsListResult, Session, SessionEvent, SessionHistoryResult } from "@/shared/protocol";
+import type {
+  AgentsListResult,
+  PermissionRequest,
+  PermissionResolved,
+  Session,
+  SessionEvent,
+  SessionHistoryResult,
+} from "@/shared/protocol";
 import { supabase } from "@/shared/supabase/client";
 import { Button, LinkButton, Notice, Wordmark } from "@/shared/ui/controls";
 import { CallBar } from "@/features/voice/CallBar";
@@ -13,6 +20,7 @@ import { FreeVoiceBar } from "@/features/voice/FreeVoiceBar";
 import { interpret, speakable } from "@/features/voice/speech";
 import { useBrowserVoice } from "@/features/voice/use-browser-voice";
 import { useCall } from "@/features/voice/use-call";
+import { Approvals } from "./Approvals";
 import { RelayError } from "./relay";
 import { Transcript } from "./Transcript";
 import { useRelay } from "./use-relay";
@@ -78,6 +86,7 @@ export function Workspace() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState<string>(); // undefined = composing a new session
   const [events, setEvents] = useState<SessionEvent[]>([]);
+  const [waiting, setWaiting] = useState<PermissionRequest[]>([]);
   const [pickedAgent, setAgent] = useState<string>();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -136,7 +145,11 @@ export function Workspace() {
     let stale = false;
     relay
       .request<SessionHistoryResult>(deviceId, "session.history", { session_id: sessionId })
-      .then((reply) => !stale && setEvents(reply.payload?.events ?? []))
+      .then((reply) => {
+        if (stale) return;
+        setEvents(reply.payload?.events ?? []);
+        setWaiting(reply.payload?.waiting ?? []);
+      })
       .catch((error) => !stale && setProblem(relayMessage(error)));
     return () => {
       stale = true;
@@ -165,6 +178,14 @@ export function Workspace() {
           else if (event.kind === "error") say("The agent stopped with an error. The details are on screen.");
         }
         setEvents((prev) => (prev.some((e) => e.seq === event.seq) ? prev : [...prev, event]));
+      } else if (env.type === "permission.request") {
+        const request = env.payload as PermissionRequest;
+        if (request.session_id !== sessionId) return;
+        setWaiting((prev) => (prev.some((r) => r.id === request.id) ? prev : [...prev, request]));
+        if (voiceDeviceId === deviceId) say(`The agent is asking to use ${request.tool}. Allow it or not on the screen.`);
+      } else if (env.type === "permission.resolved") {
+        const { id } = env.payload as PermissionResolved;
+        setWaiting((prev) => prev.filter((r) => r.id !== id));
       }
     });
   }, [relay, deviceId, sessionId, devices, voiceDeviceId, say]);
@@ -175,6 +196,7 @@ export function Workspace() {
     setSessionId(undefined);
     setSessions([]);
     setEvents([]);
+    setWaiting([]);
     setInfo(undefined);
     setAgent(undefined);
     setProblem(undefined);
@@ -186,8 +208,25 @@ export function Workspace() {
     lastSpoken.current = 0;
     setSessionId(id);
     setEvents([]);
+    setWaiting([]);
     setProblem(undefined);
     setPane("chat");
+  }
+
+  /** Sends the answer to an agent's permission request. */
+  async function answer(request: PermissionRequest, allow: boolean) {
+    if (!relay || !deviceId) return;
+    setProblem(undefined);
+    try {
+      await relay.request(deviceId, "permission.decision", { id: request.id, session_id: request.session_id, allow });
+      setWaiting((prev) => prev.filter((r) => r.id !== request.id));
+    } catch (error) {
+      // Already answered elsewhere or out of time: it is no longer a question.
+      if (error instanceof RelayError && error.code === "not_found") {
+        setWaiting((prev) => prev.filter((r) => r.id !== request.id));
+      }
+      setProblem(relayMessage(error));
+    }
   }
 
   /** Sends a prompt to the agent. Resolves to whether it was accepted. */
@@ -276,6 +315,9 @@ export function Workspace() {
         <Wordmark href="/app" />
         <div className="flex items-center gap-4 text-sm">
           {state === "offline" && <span className="text-rust">Reconnecting…</span>}
+          <Link href="/app/account" className="font-semibold underline underline-offset-4">
+            Plan and usage
+          </Link>
           <button onClick={signOut} className="font-semibold underline underline-offset-4">
             Sign out
           </button>
@@ -375,7 +417,11 @@ export function Workspace() {
                   <p className="mt-1 text-sm text-moss">
                     <span className="font-mono text-[0.8rem] break-all">{info.work_dir}</span>
                     <br />
-                    {info.permission_mode === "accept-edits" ? "Agents may edit files here." : "Read-only: agents cannot change files."}
+                    {info.permission_mode === "accept-edits"
+                      ? "Agents may edit files here."
+                      : info.permission_mode === "ask"
+                        ? "Agents ask you here before they change anything."
+                        : "Read-only: agents cannot change files."}
                   </p>
                 )}
               </div>
@@ -425,7 +471,13 @@ export function Workspace() {
                         <span className="block truncate">{s.title}</span>
                         <span className={`block text-sm ${s.status === "failed" ? "text-rust" : "text-moss"}`}>
                           {info?.agents.find((a) => a.name === s.agent)?.label ?? s.agent},{" "}
-                          {s.status === "running" ? "working" : s.status === "failed" ? "stopped with an error" : "waiting for you"}
+                          {s.waiting
+                            ? "needs your answer"
+                            : s.status === "running"
+                              ? "working"
+                              : s.status === "failed"
+                                ? "stopped with an error"
+                                : "waiting for you"}
                         </span>
                       </span>
                     </button>
@@ -479,7 +531,10 @@ export function Workspace() {
               </div>
 
               {sessionId ? (
-                <Transcript events={events} working={Boolean(working)} />
+                <>
+                  <Transcript events={events} working={Boolean(working)} waiting={waiting.length > 0} />
+                  <Approvals requests={waiting} onAnswer={answer} />
+                </>
               ) : (
                 <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
                   <p className="max-w-prose text-moss">

@@ -28,7 +28,7 @@ const usage = `rcagentx connects this laptop's coding agents to your RCAgentX ac
 
 Usage:
   rcagentx pair [--name NAME]     Link this laptop to your account
-  rcagentx run [--dir FOLDER] [--allow-edits]
+  rcagentx run [--dir FOLDER] [--allow-edits | --ask]
                                   Stay connected so you can reach your agents
   rcagentx status                 Show whether this laptop is paired
   rcagentx unpair                 Forget this laptop's credentials
@@ -113,6 +113,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	dir := fs.String("dir", ".", "project folder the agents work in")
 	allowEdits := fs.Bool("allow-edits", false, "let agents edit files in the folder (default: read-only)")
+	ask := fs.Bool("ask", false, "agents ask on your phone before each change")
 	_ = fs.Parse(args)
 
 	store, err := creds.Open()
@@ -138,8 +139,13 @@ func cmdRun(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s is not a folder", workDir)
 	}
 	mode := agents.ModeReadOnly
-	if *allowEdits {
+	switch {
+	case *allowEdits && *ask:
+		return errors.New("choose one of --allow-edits and --ask")
+	case *allowEdits:
 		mode = agents.ModeAcceptEdits
+	case *ask:
+		mode = agents.ModeAsk
 	}
 
 	dataDir, err := creds.Dir()
@@ -157,9 +163,12 @@ func cmdRun(ctx context.Context, args []string) error {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	fmt.Printf("RCAgentX is running as %q\n", c.DeviceName)
 	fmt.Printf("  Folder:  %s\n", workDir)
-	if mode == agents.ModeAcceptEdits {
+	switch mode {
+	case agents.ModeAcceptEdits:
 		fmt.Println("  Access:  agents may edit files in this folder")
-	} else {
+	case agents.ModeAsk:
+		fmt.Println("  Access:  agents ask on your phone before each change (Claude Code; other agents stay read-only)")
+	default:
 		fmt.Println("  Access:  read-only (add --allow-edits to let agents change files)")
 	}
 	for _, a := range registry.List(ctx) {

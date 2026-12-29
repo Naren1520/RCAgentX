@@ -13,8 +13,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"rcagentx/apps/api/internal/billing"
 	"rcagentx/apps/api/internal/devices"
 	"rcagentx/apps/api/internal/pairing"
+	"rcagentx/apps/api/internal/payments"
 	"rcagentx/apps/api/internal/platform"
 	"rcagentx/apps/api/internal/voice"
 	"rcagentx/packages/common/apperr"
@@ -80,7 +82,18 @@ func run() error {
 	deviceSvc := devices.NewService(devices.NewStore(db))
 	deviceHandler := devices.NewHandler(deviceSvc)
 
-	pairingSvc := pairing.NewService(db, deviceSvc, cfg.WebURL)
+	billingSvc := billing.NewService(db)
+
+	payCfg := payments.Config{KeyID: cfg.RazorpayKeyID, KeySecret: cfg.RazorpayKeySecret, WebhookSecret: cfg.RazorpayWebhookSecret, BaseURL: cfg.RazorpayAPIURL}
+	if !payCfg.Enabled() {
+		slog.Info("payments disabled: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET or RAZORPAY_WEBHOOK_SECRET is not set")
+	}
+	paymentSvc := payments.NewService(payCfg, db, payments.NewClient(payCfg), billingSvc)
+	paymentHandler := payments.NewHandler(paymentSvc, httpx.NewLimiter(ctx, 10, 5))
+	go paymentSvc.Sweep(ctx)
+	billingHandler := billing.NewHandler(billingSvc, payCfg.Enabled())
+
+	pairingSvc := pairing.NewService(db, billingSvc, cfg.WebURL)
 	pairingHandler := pairing.NewHandler(pairingSvc, httpx.NewLimiter(ctx, 10, 10))
 	go pairingSvc.Sweep(ctx)
 
@@ -93,7 +106,7 @@ func run() error {
 	} else {
 		slog.Info("voice calls disabled: LIVEKIT_URL, LIVEKIT_API_KEY or LIVEKIT_API_SECRET is not set")
 	}
-	voiceHandler := voice.NewHandler(voice.NewService(voiceCfg, signer, deviceSvc), httpx.NewLimiter(ctx, 6, 3))
+	voiceHandler := voice.NewHandler(voice.NewService(voiceCfg, signer, deviceSvc, billingSvc, voice.NewRooms(voiceCfg)), httpx.NewLimiter(ctx, 6, 3))
 
 	observe.ServeMetrics(ctx, cfg.MetricsAddr)
 
@@ -115,12 +128,17 @@ func run() error {
 			r.Use(httpx.NewLimiter(ctx, 60, 30).ByIP)
 			pairingHandler.PublicRoutes(r)
 			deviceHandler.SelfRoutes(r)
+			billingHandler.PublicRoutes(r)
+			voiceHandler.WebhookRoutes(r)
+			paymentHandler.WebhookRoutes(r)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.NewLimiter(ctx, 300, 60).ByIP, verifier.Middleware)
 			deviceHandler.Routes(r)
 			pairingHandler.UserRoutes(r)
 			voiceHandler.Routes(r)
+			billingHandler.Routes(r)
+			paymentHandler.Routes(r)
 		})
 	})
 

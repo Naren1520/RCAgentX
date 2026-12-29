@@ -45,6 +45,16 @@ groups:
           summary: "Every laptop disconnected from the relay"
           description: "There were laptops connected 10 minutes ago and now there are none."
 
+      - alert: RelayBusDown
+        # Only matters when several relay copies share Redis (RELAY_BUS_URL).
+        expr: rcagentx_relay_bus_up == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "A relay copy lost its connection to Redis"
+          description: "Phones connected to one relay copy cannot reach laptops connected to another until it reconnects."
+
       - alert: PairingAbuse
         # Many refused pairing attempts suggests someone guessing codes.
         expr: sum(rate(rcagentx_http_requests_total{route=~"/v1/pairing/.*", status=~"401|404|429"}[10m])) > 1

@@ -15,9 +15,6 @@ import (
 	"rcagentx/packages/common/secret"
 )
 
-// MaxPerUser caps active devices on one account.
-const MaxPerUser = 10
-
 // Device is a paired laptop as shown to its owner. The token hash never
 // leaves the store.
 type Device struct {
@@ -189,16 +186,4 @@ func (s *Service) NameFor(ctx context.Context, userID, deviceID string) (string,
 		return "", apperr.Internal(err)
 	}
 	return name, nil
-}
-
-// EnsureCapacity fails when the account already has MaxPerUser devices.
-func (s *Service) EnsureCapacity(ctx context.Context, userID string) error {
-	n, err := s.store.CountActive(ctx, userID)
-	if err != nil {
-		return apperr.Internal(err)
-	}
-	if n >= MaxPerUser {
-		return apperr.Conflict("This account already has the maximum number of laptops. Remove one first.")
-	}
-	return nil
 }

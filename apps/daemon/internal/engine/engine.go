@@ -55,7 +55,7 @@ type State struct {
 	VerifyURL     string           `json:"verify_url,omitempty"`
 	CodeExpiresAt *time.Time       `json:"code_expires_at,omitempty"`
 	Folder        string           `json:"folder"`
-	AllowEdits    bool             `json:"allow_edits"`
+	Permission    string           `json:"permission"` // "read-only", "ask" or "accept-edits"
 	Agents        []protocol.Agent `json:"agents"`
 	Working       int              `json:"working"`
 	Problem       *Problem         `json:"problem,omitempty"`
@@ -124,7 +124,7 @@ func New(cfg Config) (*Engine, error) {
 		}
 	}
 	e := &Engine{cfg: cfg, settings: settings.Load(cfg.DataDir)}
-	e.state = State{Phase: PhaseSignedOut, Folder: e.settings.WorkDir, AllowEdits: e.settings.AllowEdits, Agents: []protocol.Agent{}}
+	e.state = State{Phase: PhaseSignedOut, Folder: e.settings.WorkDir, Permission: e.settings.Mode(), Agents: []protocol.Agent{}}
 
 	c, err := cfg.Creds.Load()
 	switch {
@@ -379,9 +379,14 @@ func (e *Engine) SetFolder(dir string) (State, error) {
 	return e.reconfigure(func(s *settings.Settings) { s.WorkDir = filepath.Clean(dir) })
 }
 
-// SetAllowEdits chooses between read-only agents and agents that may change files.
-func (e *Engine) SetAllowEdits(allow bool) (State, error) {
-	return e.reconfigure(func(s *settings.Settings) { s.AllowEdits = allow })
+// SetPermission chooses what agents may do: only read, ask on the phone
+// before each change, or change files freely. It can only be called from this
+// laptop; nothing that arrives over the network reaches it.
+func (e *Engine) SetPermission(mode string) (State, error) {
+	if !agents.ValidMode(mode) {
+		return e.State(), &Problem{Code: "invalid", Title: "That is not one of the choices.", Detail: "Choose read only, ask me first, or allow changes."}
+	}
+	return e.reconfigure(func(s *settings.Settings) { s.Permission, s.AllowEdits = mode, false })
 }
 
 // reconfigure applies a settings change, reconnecting if switched on. It
@@ -402,7 +407,7 @@ func (e *Engine) reconfigure(change func(*settings.Settings)) (State, error) {
 
 	e.disconnect()
 	e.update(func(s *State) {
-		s.Folder, s.AllowEdits = st.WorkDir, st.AllowEdits
+		s.Folder, s.Permission = st.WorkDir, st.Mode()
 		if s.Phase == PhaseOn || s.Phase == PhaseConnecting {
 			s.Phase = PhaseOff
 		}
@@ -451,10 +456,7 @@ func (e *Engine) connect() *Problem {
 		return fail(&Problem{Code: "folder", Title: "The project folder cannot be used.", Detail: capitalise(err.Error()) + ". Choose another folder."})
 	}
 
-	mode := agents.ModeReadOnly
-	if st.AllowEdits {
-		mode = agents.ModeAcceptEdits
-	}
+	mode := st.Mode()
 	ctx, stop := context.WithCancel(e.root)
 	mgr, err := sessions.NewManager(ctx, e.sessionsDir(c.DeviceID), st.WorkDir, mode, e.cfg.Registry)
 	if err != nil {

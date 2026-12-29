@@ -108,7 +108,7 @@ export default function Home() {
             <div>
               <dt className="font-semibold">The decision to allow edits</dt>
               <dd className="mt-1 text-moss">
-                Agents are read-only unless you allow changes in the app, on the laptop itself. It cannot be switched on remotely.
+                Agents are read-only unless you choose otherwise in the app, on the laptop itself: either let them make changes, or have them ask you on your phone before each one. That choice cannot be made remotely.
               </dd>
             </div>
           </dl>
