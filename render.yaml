@@ -39,6 +39,9 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      # Support chat on the Contact page. Without the key the page shows only its form.
+      - key: ANTHROPIC_API_KEY
+        sync: false
 
   - type: web
     name: rcagentx-relay

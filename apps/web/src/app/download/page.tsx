@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DownloadOptions } from "@/features/download/DownloadOptions";
 import { downloadBase } from "@/features/download/builds";
-import { SiteFooter } from "@/shared/ui/SiteFooter";
-import { Wordmark } from "@/shared/ui/controls";
+import { PageShell } from "@/features/site/PageShell";
 
 export const metadata: Metadata = {
   title: "Get the laptop app",
@@ -27,15 +26,8 @@ const steps = [
 
 export default function Page() {
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between border-b border-line px-5 py-4 sm:px-8">
-        <Wordmark />
-        <Link href="/pair" className="text-[0.95rem] font-semibold underline underline-offset-4 hover:text-moss">
-          I have a code from the app
-        </Link>
-      </header>
-
-      <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-12 sm:px-8 sm:py-16">
+    <PageShell>
+      <div className="mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
         <div className="grid gap-12 md:grid-cols-[1.1fr_1fr]">
           <div>
             <h1 className="max-w-[16ch] text-[clamp(2.2rem,5vw,3.5rem)] font-bold tracking-tight">Put RCAgentX on your laptop</h1>
@@ -76,9 +68,14 @@ export default function Page() {
             </dl>
           </div>
         </div>
-      </main>
-
-      <SiteFooter />
-    </div>
+        <p className="mt-12 border-t border-line pt-5 text-moss">
+          Already installed it?{" "}
+          <Link href="/pair" className="font-semibold text-ink underline underline-offset-4">
+            Enter the code from the app
+          </Link>
+          .
+        </p>
+      </div>
+    </PageShell>
   );
 }

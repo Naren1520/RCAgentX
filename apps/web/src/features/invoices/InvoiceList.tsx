@@ -29,7 +29,7 @@ export function InvoiceList({ refreshKey }: { refreshKey: unknown }) {
   if (problem) {
     return (
       <section className="mt-12">
-        <h2 className="text-xl">Invoices</h2>
+        <h2 className="text-2xl">Invoices</h2>
         <div className="mt-3">
           <Notice tone="error">{problem}</Notice>
         </div>
@@ -40,7 +40,7 @@ export function InvoiceList({ refreshKey }: { refreshKey: unknown }) {
 
   return (
     <section className="mt-12">
-      <h2 className="text-xl">Invoices</h2>
+      <h2 className="text-2xl">Invoices</h2>
       <ul className="mt-3 border-t border-line">
         {invoices.map((invoice) => (
           <li key={invoice.id} className="flex items-baseline justify-between gap-4 border-b border-line py-3">

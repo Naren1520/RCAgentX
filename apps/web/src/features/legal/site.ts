@@ -8,7 +8,7 @@ export const legal = {
   contactEmail: "narensonu1520@gmail.com",
   governingLaw: "India",
   /** Shown as "Last updated". Use a plain date. */
-  updated: "29 December 2026",
+  updated: "30 December 2026",
   /** How long we take to act on a deletion or access request. */
   requestDays: 30,
 } as const;

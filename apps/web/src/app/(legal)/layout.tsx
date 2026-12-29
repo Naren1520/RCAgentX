@@ -1,14 +1,5 @@
-import { SiteFooter } from "@/shared/ui/SiteFooter";
-import { Wordmark } from "@/shared/ui/controls";
+import { PageShell } from "@/features/site/PageShell";
 
 export default function LegalLayout({ children }: LayoutProps<"/">) {
-  return (
-    <div className="flex min-h-dvh flex-col bg-paper">
-      <header className="border-b border-line bg-stone px-5 py-4">
-        <Wordmark />
-      </header>
-      <main className="flex-1">{children}</main>
-      <SiteFooter />
-    </div>
-  );
+  return <PageShell tone="paper">{children}</PageShell>;
 }

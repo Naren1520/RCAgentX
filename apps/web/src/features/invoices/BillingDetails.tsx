@@ -52,7 +52,7 @@ export function BillingDetails() {
 
   return (
     <section className="mt-12">
-      <h2 className="text-xl">Invoice details</h2>
+      <h2 className="text-2xl">Invoice details</h2>
       {!editing ? (
         <>
           {filled ? (

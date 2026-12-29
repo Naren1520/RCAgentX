@@ -19,6 +19,7 @@ import (
 	"rcagentx/apps/api/internal/pairing"
 	"rcagentx/apps/api/internal/payments"
 	"rcagentx/apps/api/internal/platform"
+	"rcagentx/apps/api/internal/support"
 	"rcagentx/apps/api/internal/voice"
 	"rcagentx/packages/common/apperr"
 	"rcagentx/packages/common/authn"
@@ -111,6 +112,18 @@ func run() error {
 	}
 	voiceHandler := voice.NewHandler(voice.NewService(voiceCfg, signer, deviceSvc, billingSvc, voice.NewRooms(voiceCfg)), httpx.NewLimiter(ctx, 6, 3))
 
+	var assistant support.Assistant
+	if cfg.AnthropicKey != "" {
+		assistant = support.NewClaude(cfg.AnthropicKey, cfg.SupportModel, cfg.SupportAPIURL)
+	} else {
+		slog.Info("support chat disabled: ANTHROPIC_API_KEY is not set")
+	}
+	supportSvc := support.NewService(db, assistant, cfg.SupportDailyAnswers)
+	// From one address: three new chats at once and six more an hour; ten
+	// messages at once and two more a minute.
+	supportHandler := support.NewHandler(supportSvc, verifier, httpx.NewLimiter(ctx, 0.1, 3), httpx.NewLimiter(ctx, 2, 10))
+	go supportSvc.Sweep(ctx)
+
 	observe.ServeMetrics(ctx, cfg.MetricsAddr)
 
 	r := chi.NewRouter()
@@ -134,6 +147,7 @@ func run() error {
 			billingHandler.PublicRoutes(r)
 			voiceHandler.WebhookRoutes(r)
 			paymentHandler.WebhookRoutes(r)
+			supportHandler.Routes(r)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.NewLimiter(ctx, 300, 60).ByIP, verifier.Middleware)

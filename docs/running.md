@@ -12,8 +12,9 @@ How to set up and start RCAgentX on your own machine. Commands are shown for Win
 6. [The laptop app](#6-the-laptop-app)
 7. [Voice calls (optional)](#7-voice-calls-optional)
 8. [Payments and invoices (optional)](#8-payments-and-invoices-optional)
-9. [Tests and checks](#9-tests-and-checks)
-10. [When something goes wrong](#10-when-something-goes-wrong)
+9. [Support chat (optional)](#9-support-chat-optional)
+10. [Tests and checks](#10-tests-and-checks)
+11. [When something goes wrong](#11-when-something-goes-wrong)
 
 ## 1. What you need
 
@@ -254,7 +255,19 @@ Razorpay cannot reach `localhost`, so renewals and cancellations made on Razorpa
 
 Invoices are issued for every payment. Who the seller is and what tax applies are set in the admin application under "Invoices and tax". With no GSTIN set, people get plain receipts.
 
-## 9. Tests and checks
+## 9. Support chat (optional)
+
+The Contact page has an assistant that answers questions about the product. It is switched off, and the page shows only its contact form, until the API has a Claude key.
+
+| Setting in `.env` | Meaning |
+|---|---|
+| `ANTHROPIC_API_KEY` | A key from the Claude Console. Empty switches the chat off |
+| `SUPPORT_MODEL` | Which Claude model answers. Empty means `claude-opus-5-6` |
+| `SUPPORT_DAILY_ANSWERS` | The most answers written in 24 hours across all visitors. Default 1000 |
+
+Restart the API after changing these. What the assistant knows is the file `apps/api/internal/support/knowledge.md`; edit it when the product changes. Chats are read and deleted in the admin application under "Support chats".
+
+## 10. Tests and checks
 
 | What | Command, from the `RCAgentX` folder |
 |---|---|
@@ -273,7 +286,7 @@ After adding a file to `supabase/migrations`, apply it:
 supabase migration up
 ```
 
-## 10. When something goes wrong
+## 11. When something goes wrong
 
 ```mermaid
 flowchart TD
@@ -299,6 +312,7 @@ flowchart TD
 | Pairing refused: laptop limit | The plan allows fewer laptops | Remove one, or change plan |
 | Call button uses the browser voice | Hosted voice is not set up, switched off, or minutes are used up | See section 7 and the Plan and usage page |
 | "Get Pro" button is missing | Razorpay settings are empty | See section 8 |
+| Contact page shows only the form, no assistant | `ANTHROPIC_API_KEY` is empty, or the API was not restarted | See section 9 |
 | Agent not listed | Its program is not installed on the laptop | Install it, sign in to it, reload |
 
 Each service logs to its own terminal or window. Every error shown on the website includes a request id that also appears in the API's log line for that request.

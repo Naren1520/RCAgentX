@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { messageOf } from "@/shared/api";
-import { Button, Notice, Wordmark } from "@/shared/ui/controls";
+import { AppHeader } from "@/features/app-shell/AppHeader";
+import { Button, Notice } from "@/shared/ui/controls";
 import { getInvoice, type Invoice, type Party } from "./api";
 import { amount, invoiceDate, rate } from "./format";
 import { stateLabel } from "./states";
@@ -52,14 +53,14 @@ export function InvoiceView() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between border-b border-line bg-paper px-4 py-3 print:hidden">
-        <Wordmark href="/app" />
-        <Link href="/app/account" className="text-sm font-semibold underline underline-offset-4">
-          Back to plan and usage
-        </Link>
-      </header>
+      <AppHeader />
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-10 print:max-w-none print:p-0">
+        <p className="mb-6 text-sm print:hidden">
+          <Link href="/app/account" className="font-semibold underline underline-offset-4">
+            Back to plan and usage
+          </Link>
+        </p>
         {problem && <Notice tone="error">{problem}</Notice>}
         {!invoice && !problem && <p className="text-moss">Loading the invoice…</p>}
 

@@ -376,5 +376,6 @@ The admin application connects as its own role, which can do only what it has be
 | `20261230000001_billing.sql` | `plans`, `subscriptions`, `voice_calls`, `app_settings` |
 | `20261230000002_payments.sql` | Razorpay columns, `payment_events`, `subscription_history`, `payment_cancellations` |
 | `20261230000003_invoices.sql` | Invoice settings, `billing_profiles`, `invoice_counters`, `invoices` |
+| `20261230000004_support.sql` | `support_chats`, `support_chat_tokens`, `support_messages` |
 
 Apply them locally with `supabase migration up`. A migration that has been applied is never edited; a change is a new file.

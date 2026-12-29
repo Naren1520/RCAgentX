@@ -5,7 +5,7 @@ const processors = [
   { name: "Supabase", does: "Stores accounts and the list of paired laptops, and sends account emails." },
   { name: "LiveKit", does: "Carries the audio of a voice call between your browser and our voice assistant." },
   { name: "Sarvam AI", does: "Turns your speech into text and the assistant's replies into speech during a call." },
-  { name: "Anthropic", does: "Runs the Claude model that decides what the voice assistant says and does." },
+  { name: "Anthropic", does: "Runs the Claude model that decides what the voice assistant says and does, and that writes the answers of the support assistant on the Contact page." },
   { name: "Razorpay", does: "Takes payment when you pay for a plan." },
   { name: "Sentry", does: "Receives reports when our software fails, so we can fix it." },
 ];
@@ -35,6 +35,10 @@ export function Privacy() {
           <li>
             <strong>Your plan and usage.</strong> Which plan your account is on, and when each voice call started and
             ended, so that the limits of the plan can be applied.
+          </li>
+          <li>
+            <strong>Support chats.</strong> When you use the assistant on the Contact page: the name and email address
+            you give, what you type and what the assistant answers. You can delete your chat from that page at any time.
           </li>
           <li>
             <strong>Pairing codes.</strong> A code and the laptop name while a pairing is in progress. Codes expire after
@@ -126,6 +130,7 @@ export function Privacy() {
           <li>Account and laptop records: until you delete them or close your account.</li>
           <li>A removed laptop: it loses access at once, and its record is deleted when your account is closed.</li>
           <li>Service logs and error reports: up to 90 days.</li>
+          <li>Support chats: until you delete yours, or 180 days after its last message.</li>
           <li>Invoices: for as long as tax law requires, including after your account is closed.</li>
         </ul>
       </Section>

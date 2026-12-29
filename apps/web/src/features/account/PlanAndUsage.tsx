@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { legal } from "@/features/legal/site";
 import { messageOf } from "@/shared/api";
 import { supabase } from "@/shared/supabase/client";
-import { Button, Notice, Wordmark } from "@/shared/ui/controls";
+import { AppHeader } from "@/features/app-shell/AppHeader";
+import { Button, Notice } from "@/shared/ui/controls";
 import { confirmPayment, getAccount, startCheckout, stopRenewing, type Account, type Plan } from "./api";
 import { pay } from "./razorpay";
 import { BillingDetails } from "@/features/invoices/BillingDetails";
@@ -30,7 +31,7 @@ function Meter({ label, used, limit, unit, note }: { label: string; used: number
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={Math.min(used, limit)}
-        className="mt-2 h-3 rounded-control border border-ink bg-paper"
+        className="mt-2 h-4 border border-ink bg-stone"
       >
         <div className={`h-full ${full ? "bg-rust" : "bg-ink"}`} style={{ width: `${percent(used, limit)}%` }} />
       </div>
@@ -151,15 +152,11 @@ export function PlanAndUsage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between border-b border-line bg-paper px-4 py-3">
-        <Wordmark href="/app" />
-        <Link href="/app" className="text-sm font-semibold underline underline-offset-4">
-          Back to your laptops
-        </Link>
-      </header>
+      <AppHeader />
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-10">
-        <h1 className="text-3xl">Plan and usage</h1>
+      <main className="mx-auto w-full max-w-4xl flex-1 px-5 py-10 sm:px-8 sm:py-14">
+        <h1 className="text-[clamp(1.9rem,4.5vw,3rem)] font-bold tracking-tight">Plan and usage</h1>
+        <p className="mt-3 max-w-[56ch] text-lg text-moss">What your account includes, and how much of it you have used this month.</p>
 
         {problem && (
           <div className="mt-6">
@@ -175,10 +172,13 @@ export function PlanAndUsage() {
 
         {account && plan && (
           <>
-            <section className="mt-8 border-t border-ink pt-5">
+            <section aria-label="Your plan" className="mt-10 border border-ink bg-paper p-5 sm:p-7">
               <div className="flex items-baseline justify-between gap-4">
-                <h2 className="text-2xl">{plan.name}</h2>
-                <p className="text-lg">
+                <h2 className="text-3xl">
+                  <span className="block font-sans text-sm font-semibold tracking-normal text-moss">Your plan</span>
+                  {plan.name}
+                </h2>
+                <p className="font-display text-2xl font-bold">
                   {price(plan.price_minor, plan.currency)}
                   {plan.price_minor > 0 && <span className="text-sm text-moss"> a month</span>}
                 </p>
@@ -231,9 +231,8 @@ export function PlanAndUsage() {
               {account.plan_ends_at && (
                 <p className="mt-2 text-sm">Your {plan.name} plan runs until {day.format(new Date(account.plan_ends_at))}.</p>
               )}
-            </section>
 
-            <section className="mt-8 flex flex-col gap-7">
+              <div className="mt-7 grid gap-x-10 gap-y-7 border-t border-line pt-6 md:grid-cols-2">
               <Meter
                 label="Laptops"
                 used={account.usage.devices}
@@ -265,42 +264,45 @@ export function PlanAndUsage() {
                   note={`Starts again on ${day.format(new Date(account.usage.period_end))}. When the minutes run out, the free voice mode in your browser still works.`}
                 />
               )}
+              </div>
             </section>
 
             {account.plans.length > 0 && (
               <section className="mt-12">
-                <h2 className="text-xl">Plans</h2>
-                <ul className="mt-3 border-t border-line">
-                  {account.plans.map((p) => (
-                    <li key={p.id} className="flex items-start justify-between gap-6 border-b border-line py-4">
-                      <div>
-                        <p className="font-semibold">
-                          {p.name}
-                          {p.id === plan.id && <span className="ml-2 text-sm font-normal text-moss">your plan</span>}
+                <h2 className="text-2xl">Plans</h2>
+                <ul className="mt-4 grid gap-4 md:grid-cols-2">
+                  {account.plans.map((p) => {
+                    const mine = p.id === plan.id;
+                    return (
+                      <li key={p.id} className={`flex flex-col border p-5 ${mine ? "border-ink bg-paper" : "border-line"}`}>
+                        <div className="flex items-start justify-between gap-4">
+                          <h3 className="text-2xl">{p.name}</h3>
+                          {mine && <span className="rounded-control bg-signal px-2 py-0.5 text-sm font-semibold">Your plan</span>}
+                        </div>
+                        <p className="mt-3 font-display text-3xl font-bold">
+                          {price(p.price_minor, p.currency)}
+                          {p.price_minor > 0 && <span className="font-sans text-base font-normal text-moss"> a month</span>}
                         </p>
-                        <ul className="mt-1 text-sm text-moss">
+                        <ul className="mt-4 flex flex-1 flex-col gap-2 border-t border-line pt-4">
                           {allowance(p).map((line) => (
-                            <li key={line}>{line}</li>
+                            <li key={line} className="flex gap-2.5">
+                              <span aria-hidden className="mt-2 size-2 shrink-0 bg-ink" />
+                              {line}
+                            </li>
                           ))}
                         </ul>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p>
-                          {price(p.price_minor, p.currency)}
-                          {p.price_minor > 0 && <span className="block text-sm text-moss">a month</span>}
-                        </p>
-                        {account.payments_enabled && p.price_minor > 0 && !(p.id === plan.id && paid) && (
-                          <div className="mt-2">
-                            <Button onClick={() => void choose(p)} disabled={busy !== undefined}>
+                        {account.payments_enabled && p.price_minor > 0 && !(mine && paid) && (
+                          <div className="mt-5">
+                            <Button variant="signal" onClick={() => void choose(p)} disabled={busy !== undefined}>
                               {busy === p.id ? "Opening…" : `Get ${p.name}`}
                             </Button>
                           </div>
                         )}
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
-{account.payments_enabled ? (
+                {account.payments_enabled ? (
                   <p className="mt-4 text-sm text-moss">
                     Paid plans are charged every month through Razorpay until you stop renewing. Card and bank details are
                     entered on Razorpay and never reach us. See the <Link href="/terms" className="underline underline-offset-4">terms</Link>.

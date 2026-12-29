@@ -13,14 +13,15 @@ import type {
   SessionEvent,
   SessionHistoryResult,
 } from "@/shared/protocol";
-import { supabase } from "@/shared/supabase/client";
-import { Button, LinkButton, Notice, Wordmark } from "@/shared/ui/controls";
+import { AppHeader } from "@/features/app-shell/AppHeader";
+import { Button, LinkButton, Notice } from "@/shared/ui/controls";
 import { CallBar } from "@/features/voice/CallBar";
 import { FreeVoiceBar } from "@/features/voice/FreeVoiceBar";
 import { interpret, speakable } from "@/features/voice/speech";
 import { useBrowserVoice } from "@/features/voice/use-browser-voice";
 import { useCall } from "@/features/voice/use-call";
 import { Approvals } from "./Approvals";
+import { FirstLaptop } from "./FirstLaptop";
 import { RelayError } from "./relay";
 import { Transcript } from "./Transcript";
 import { useRelay } from "./use-relay";
@@ -300,29 +301,19 @@ export function Workspace() {
     }
   }
 
-  async function signOut() {
-    await supabase().auth.signOut();
-    router.replace("/login");
-  }
-
   const show = (p: Pane) => (pane === p ? "flex" : "hidden md:flex");
   const working = session?.status === "running";
   const canSend = deviceOnline && state === "open" && (sessionId ? !working : Boolean(agent));
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-center justify-between border-b border-line bg-paper px-4 py-3">
-        <Wordmark href="/app" />
-        <div className="flex items-center gap-4 text-sm">
-          {state === "offline" && <span className="text-rust">Reconnecting…</span>}
-          <Link href="/app/account" className="font-semibold underline underline-offset-4">
-            Plan and usage
-          </Link>
-          <button onClick={signOut} className="font-semibold underline underline-offset-4">
-            Sign out
-          </button>
-        </div>
-      </header>
+      <AppHeader>
+        {state === "offline" && (
+          <span role="status" className="font-semibold text-signal">
+            Reconnecting…
+          </span>
+        )}
+      </AppHeader>
 
       <CallBar
         status={call.status}
@@ -355,10 +346,20 @@ export function Workspace() {
         onClearProblem={voice.clearProblem}
       />
 
+      {devices?.length === 0 ? (
+        <FirstLaptop />
+      ) : (
       <div className="flex min-h-0 flex-1">
         {/* Laptops */}
         <section className={`${show("laptops")} w-full flex-col border-line md:w-64 md:border-r`} aria-label="Laptops">
-          <h2 className="px-4 pt-5 pb-3 text-lg">Laptops</h2>
+          <h2 className="flex items-baseline justify-between px-4 pt-5 pb-3 text-lg">
+            Laptops
+            {devices && devices.length > 0 && (
+              <span className="font-sans text-sm font-normal tracking-normal text-moss">
+                {devices.filter((d) => online.has(d.id)).length} of {devices.length} online
+              </span>
+            )}
+          </h2>
           {devicesError && (
             <div className="px-4">
               <Notice tone="error">{devicesError}</Notice>
@@ -368,9 +369,6 @@ export function Workspace() {
             </div>
           )}
           {!devices && !devicesError && <p className="px-4 text-sm text-moss">Loading…</p>}
-          {devices?.length === 0 && (
-            <p className="px-4 text-sm text-moss">No laptops yet. Pair one to reach the agents running on it.</p>
-          )}
           <ul className="flex-1 overflow-y-auto">
             {devices?.map((d) => {
               const on = online.has(d.id);
@@ -510,9 +508,14 @@ export function Workspace() {
         {/* Conversation */}
         <section className={`${show("chat")} min-w-0 flex-1 flex-col bg-paper`} aria-label="Conversation">
           {!device ? (
-            <div className="m-auto max-w-sm p-6 text-center">
-              <h2 className="text-2xl">Nothing selected</h2>
-              <p className="mt-2 text-moss">Pick a laptop on the left, then open a session or start a new one.</p>
+            <div className="m-auto max-w-md p-6">
+              <h2 className="text-3xl">Choose a laptop</h2>
+              <p className="mt-3 text-lg text-moss">
+                Pick one from the list to see what its agents have been doing, or to give them the next task.
+              </p>
+              <p className="mt-6 border-l-2 border-signal pl-3 text-sm">
+                A filled square next to a laptop means it is online and can be reached now.
+              </p>
             </div>
           ) : (
             <>
@@ -599,6 +602,7 @@ export function Workspace() {
           )}
         </section>
       </div>
+      )}
 
       <noscript>
         <p className="p-4">

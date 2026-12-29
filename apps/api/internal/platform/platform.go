@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,15 @@ type Config struct {
 	// RazorpayAPIURL is only for testing against a stand-in on this machine.
 	RazorpayAPIURL string
 
+	// The support chat is optional: without a key the Contact page shows
+	// only its form.
+	AnthropicKey string
+	SupportModel string
+	// SupportDailyAnswers caps the answers written in 24 hours, and so the cost.
+	SupportDailyAnswers int
+	// SupportAPIURL is only for testing against a stand-in on this machine.
+	SupportAPIURL string
+
 	// TrustedProxies are the networks our reverse proxy connects from.
 	TrustedProxies []string
 
@@ -65,6 +75,23 @@ func LoadConfig() (Config, error) {
 		RazorpayKeySecret:     r.Optional("RAZORPAY_KEY_SECRET", ""),
 		RazorpayWebhookSecret: r.Optional("RAZORPAY_WEBHOOK_SECRET", ""),
 		RazorpayAPIURL:        r.Optional("RAZORPAY_API_URL", ""),
+
+		AnthropicKey:  r.Optional("ANTHROPIC_API_KEY", ""),
+		SupportModel:  r.Optional("SUPPORT_MODEL", ""),
+		SupportAPIURL: r.Optional("SUPPORT_API_URL", ""),
+	}
+	cfg.SupportDailyAnswers = 1000
+	if v := r.Optional("SUPPORT_DAILY_ANSWERS", ""); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1_000_000 {
+			return Config{}, errors.New("SUPPORT_DAILY_ANSWERS must be a whole number of 1 or more")
+		}
+		cfg.SupportDailyAnswers = n
+	}
+	// Visitors' messages go to this address, so it may only be the model
+	// provider itself or a test stand-in here.
+	if u := cfg.SupportAPIURL; u != "" && !strings.HasPrefix(u, "http://localhost:") && !strings.HasPrefix(u, "http://127.0.0.1:") {
+		return Config{}, errors.New("SUPPORT_API_URL may only point at a test stand-in on this machine; leave it empty to use the model provider")
 	}
 	cfg.AllowedOrigins = r.List("ALLOWED_ORIGINS", cfg.WebURL)
 	if v := r.Optional("TRUSTED_PROXIES", ""); v != "" {
