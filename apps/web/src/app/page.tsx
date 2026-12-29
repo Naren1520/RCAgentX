@@ -1,20 +1,21 @@
 import { LinkButton, Wordmark } from "@/shared/ui/controls";
+import { SiteFooter } from "@/shared/ui/SiteFooter";
 
 const steps = [
   {
-    title: "Install the daemon on your laptop",
-    body: "One small program. It connects outward, so it works on any Wi-Fi with no ports to open.",
-    command: "rcagentx pair",
+    title: "Install the app on your laptop",
+    body: "One small app. It connects outward, so it works on any Wi-Fi with no ports to open.",
+    command: "RCAgentX-Setup.exe",
   },
   {
-    title: "Type the code it shows into this site",
-    body: "That links the laptop to your account. You can remove it again at any time.",
+    title: "Sign in and confirm the code",
+    body: "The app opens this site in your browser. Confirm the code matches and the laptop is linked to your account.",
     command: "K7QM 2XPD",
   },
   {
-    title: "Leave it running and go",
-    body: "Point it at a project folder. Your agents are now reachable from your phone.",
-    command: "rcagentx run --dir ./billing-service",
+    title: "Switch it on and go",
+    body: "Pick a project folder and flip the switch. Your agents are now reachable from your phone.",
+    command: "On: reachable from your account",
   },
 ];
 
@@ -42,8 +43,8 @@ export default function Home() {
               <LinkButton href="/signup" variant="signal">
                 Create an account
               </LinkButton>
-              <LinkButton href="/pair" variant="quiet">
-                I have a pairing code
+              <LinkButton href="/download" variant="quiet">
+                Get the laptop app
               </LinkButton>
             </div>
           </div>
@@ -107,16 +108,14 @@ export default function Home() {
             <div>
               <dt className="font-semibold">The decision to allow edits</dt>
               <dd className="mt-1 text-moss">
-                Agents are read-only unless you start the daemon with edits allowed, on the laptop itself. It cannot be switched on remotely.
+                Agents are read-only unless you allow changes in the app, on the laptop itself. It cannot be switched on remotely.
               </dd>
             </div>
           </dl>
         </section>
       </main>
 
-      <footer className="border-t border-line px-5 py-6 text-sm text-moss sm:px-8">
-        Works with Claude Code today. Codex support is experimental, and voice calls are being built.
-      </footer>
+      <SiteFooter>Works with Claude Code today. Codex support is experimental.</SiteFooter>
     </div>
   );
 }

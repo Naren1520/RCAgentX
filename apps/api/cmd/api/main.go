@@ -2,7 +2,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,26 +16,50 @@ import (
 	"rcagentx/apps/api/internal/devices"
 	"rcagentx/apps/api/internal/pairing"
 	"rcagentx/apps/api/internal/platform"
+	"rcagentx/apps/api/internal/voice"
 	"rcagentx/packages/common/apperr"
 	"rcagentx/packages/common/authn"
 	"rcagentx/packages/common/config"
 	"rcagentx/packages/common/httpx"
+	"rcagentx/packages/common/observe"
+	"rcagentx/packages/common/voicegrant"
 )
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	if err := run(); err != nil {
+	// `<binary> healthcheck` is the container health probe.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		if err := httpx.Healthcheck(cmp.Or(os.Getenv("API_ADDR"), ":8080")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// Local .env first, so the logger and error reporting see its settings.
+	if err := config.LoadDotEnv(".env"); err != nil {
 		slog.Error("api stopped", "err", err)
+		os.Exit(1)
+	}
+	flush, err := observe.Setup("api")
+	if err != nil {
+		slog.Warn("error reporting is off: SENTRY_DSN is not usable", "err", err)
+	}
+	err = run()
+	if err != nil {
+		slog.Error("api stopped", "err", err)
+	}
+	flush()
+	if err != nil {
 		os.Exit(1)
 	}
 }
 
 func run() error {
-	if err := config.LoadDotEnv(".env"); err != nil {
-		return err
-	}
 	cfg, err := platform.LoadConfig()
 	if err != nil {
+		return err
+	}
+
+	if err := httpx.TrustProxies(cfg.TrustedProxies); err != nil {
 		return err
 	}
 
@@ -58,8 +84,21 @@ func run() error {
 	pairingHandler := pairing.NewHandler(pairingSvc, httpx.NewLimiter(ctx, 10, 10))
 	go pairingSvc.Sweep(ctx)
 
+	voiceCfg := voice.Config{LiveKitURL: cfg.LiveKitURL, LiveKitKey: cfg.LiveKitKey, LiveKitSecret: cfg.LiveKitSecret}
+	var signer *voicegrant.Signer
+	if voiceCfg.Enabled() {
+		if signer, err = voicegrant.NewSigner(cfg.VoiceGrantSecret); err != nil {
+			return err
+		}
+	} else {
+		slog.Info("voice calls disabled: LIVEKIT_URL, LIVEKIT_API_KEY or LIVEKIT_API_SECRET is not set")
+	}
+	voiceHandler := voice.NewHandler(voice.NewService(voiceCfg, signer, deviceSvc), httpx.NewLimiter(ctx, 6, 3))
+
+	observe.ServeMetrics(ctx, cfg.MetricsAddr)
+
 	r := chi.NewRouter()
-	r.Use(httpx.RequestID, httpx.Recover, httpx.AccessLog, httpx.SecurityHeaders,
+	r.Use(httpx.RequestID, httpx.Recover, observe.HTTPMetrics(routePattern), httpx.AccessLog, httpx.SecurityHeaders,
 		httpx.CORS(cfg.AllowedOrigins), httpx.BodyLimit(16<<10))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -75,11 +114,13 @@ func run() error {
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.NewLimiter(ctx, 60, 30).ByIP)
 			pairingHandler.PublicRoutes(r)
+			deviceHandler.SelfRoutes(r)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.NewLimiter(ctx, 300, 60).ByIP, verifier.Middleware)
 			deviceHandler.Routes(r)
 			pairingHandler.UserRoutes(r)
+			voiceHandler.Routes(r)
 		})
 	})
 
@@ -91,4 +132,12 @@ func run() error {
 	})
 
 	return platform.Serve(ctx, cfg.Addr, r)
+}
+
+// routePattern names a request by the route it matched, for metrics.
+func routePattern(r *http.Request) string {
+	if rc := chi.RouteContext(r.Context()); rc != nil {
+		return rc.RoutePattern()
+	}
+	return ""
 }

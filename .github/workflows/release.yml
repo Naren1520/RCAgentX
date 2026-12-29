@@ -1,0 +1,152 @@
+# Builds the laptop app for Windows, macOS and Linux and publishes it as a
+# GitHub release. Runs when a version tag is pushed:
+#
+#   git tag v1.0.0 && git push origin v1.0.0
+#
+# Settings > Secrets and variables > Actions > Variables (the same ones the
+# deploy workflow uses):
+#   NEXT_PUBLIC_API_URL    e.g. https://api.example.com
+#   NEXT_PUBLIC_RELAY_URL  e.g. wss://relay.example.com
+# They are compiled into the app, so it knows which servers to talk to. The
+# run stops early if either is missing or not encrypted (https / wss).
+#
+# The builds are not code-signed. Until signing certificates are added,
+# Windows and macOS show an "unknown publisher" warning on first open.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+  RELAY_URL: ${{ vars.NEXT_PUBLIC_RELAY_URL }}
+  PKG: rcagentx/apps/daemon/internal/buildinfo
+  CMD: ./apps/daemon/cmd/rcagentx-desktop
+
+jobs:
+  check:
+    name: Check settings
+    runs-on: ubuntu-latest
+    steps:
+      - name: Server addresses are set and encrypted
+        run: |
+          case "$API_URL" in https://*) ;; *) echo "::error::Set the NEXT_PUBLIC_API_URL variable to an https:// address."; exit 1;; esac
+          case "$RELAY_URL" in wss://*) ;; *) echo "::error::Set the NEXT_PUBLIC_RELAY_URL variable to a wss:// address."; exit 1;; esac
+
+  windows:
+    name: Windows
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        shell: bash
+        run: |
+          go build -trimpath -tags desktop,production \
+            -ldflags "-s -w -H windowsgui -X $PKG.Version=${GITHUB_REF_NAME#v} -X $PKG.APIURL=$API_URL -X $PKG.RelayURL=$RELAY_URL" \
+            -o dist/RCAgentX-Setup.exe "$CMD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build for Apple and Intel chips
+        env:
+          CGO_ENABLED: "1"
+          CGO_CFLAGS: -mmacosx-version-min=11.0
+          CGO_LDFLAGS: -framework UniformTypeIdentifiers -mmacosx-version-min=11.0
+        run: |
+          for arch in arm64 amd64; do
+            GOARCH=$arch go build -trimpath -tags desktop,production \
+              -ldflags "-s -w -X $PKG.Version=${GITHUB_REF_NAME#v} -X $PKG.APIURL=$API_URL -X $PKG.RelayURL=$RELAY_URL" \
+              -o "build/rcagentx-$arch" "$CMD"
+          done
+          lipo -create -output build/RCAgentX build/rcagentx-arm64 build/rcagentx-amd64
+      - name: Make the app bundle
+        run: |
+          app=build/RCAgentX.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/icon.iconset dist
+          cp build/RCAgentX "$app/Contents/MacOS/RCAgentX"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size apps/daemon/cmd/rcagentx-desktop/winres/icon.png --out build/icon.iconset/icon_${size}x${size}.png >/dev/null
+          done
+          iconutil -c icns build/icon.iconset -o "$app/Contents/Resources/icon.icns"
+          sed "s/@VERSION@/${GITHUB_REF_NAME#v}/g" apps/daemon/cmd/rcagentx-desktop/macos/Info.plist > "$app/Contents/Info.plist"
+          plutil -lint "$app/Contents/Info.plist"
+          # Not a real signature: it only lets the app run on Apple chips.
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --keepParent "$app" dist/RCAgentX-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Window libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: Build
+        run: |
+          mkdir -p build/RCAgentX dist
+          go build -trimpath -tags desktop,production,webkit2_41 \
+            -ldflags "-s -w -X $PKG.Version=${GITHUB_REF_NAME#v} -X $PKG.APIURL=$API_URL -X $PKG.RelayURL=$RELAY_URL" \
+            -o build/RCAgentX/rcagentx-desktop "$CMD"
+          cp LICENSE build/RCAgentX/
+          tar -C build -czf dist/RCAgentX-linux-amd64.tar.gz RCAgentX
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum RCAgentX-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "RCAgentX ${GITHUB_REF_NAME#v}" \
+            --notes "Laptop app for Windows, macOS and Linux. Check a download against SHA256SUMS.txt before running it."

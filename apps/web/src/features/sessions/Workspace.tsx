@@ -2,12 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { listDevices, platformName, removeDevice, type Device } from "@/features/devices/api";
 import { messageOf } from "@/shared/api";
 import type { AgentsListResult, Session, SessionEvent, SessionHistoryResult } from "@/shared/protocol";
 import { supabase } from "@/shared/supabase/client";
 import { Button, LinkButton, Notice, Wordmark } from "@/shared/ui/controls";
+import { CallBar } from "@/features/voice/CallBar";
+import { FreeVoiceBar } from "@/features/voice/FreeVoiceBar";
+import { interpret, speakable } from "@/features/voice/speech";
+import { useBrowserVoice } from "@/features/voice/use-browser-voice";
+import { useCall } from "@/features/voice/use-call";
 import { RelayError } from "./relay";
 import { Transcript } from "./Transcript";
 import { useRelay } from "./use-relay";
@@ -38,6 +43,30 @@ function StatusDot({ on }: { on: boolean }) {
 export function Workspace() {
   const router = useRouter();
   const { relay, state, online } = useRelay();
+  const [pane, setPane] = useState<Pane>("laptops");
+
+  // Free voice mode: the browser reads replies aloud and hears prompts. It is
+  // also what a call falls back to when the voice service cannot take it.
+  const heard = useRef<(spoken: string) => void>(() => {});
+  const voice = useBrowserVoice(useCallback((spoken: string) => heard.current(spoken), []));
+  const [voiceIsFallback, setVoiceIsFallback] = useState(false);
+  const lastSpoken = useRef(0);
+  const { start: startVoice, say } = voice;
+
+  const startFreeVoice = useCallback(
+    (device: string, asFallback: boolean) => {
+      const listens = voice.support.listen;
+      const opening = asFallback ? "The voice assistant is not available, so this is free voice mode. " : "Free voice mode is on. ";
+      const started = startVoice(device, opening + (listens ? "Say what the agent should do." : "I will read the agent's replies aloud."));
+      if (!started) return false;
+      setVoiceIsFallback(asFallback);
+      setPane("chat");
+      return true;
+    },
+    [startVoice, voice.support.listen],
+  );
+
+  const call = useCall(useCallback((device: string) => startFreeVoice(device, true), [startFreeVoice]));
 
   const [devices, setDevices] = useState<Device[]>();
   const [devicesError, setDevicesError] = useState<string>();
@@ -53,8 +82,8 @@ export function Workspace() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const [pane, setPane] = useState<Pane>("laptops");
 
+  const voiceDeviceId = voice.deviceId;
   const device = devices?.find((d) => d.id === deviceId);
   const deviceOnline = Boolean(deviceId && online.has(deviceId));
   const session = sessions.find((s) => s.id === sessionId);
@@ -129,12 +158,19 @@ export function Workspace() {
       } else if (env.type === "session.event") {
         const { session_id, event } = env.payload as { session_id: string; event: SessionEvent };
         if (session_id !== sessionId) return;
+        if (voiceDeviceId === deviceId && event.seq > lastSpoken.current) {
+          lastSpoken.current = event.seq;
+          if (event.kind === "assistant" && event.text) say(speakable(event.text));
+          else if (event.kind === "result") say("The agent has finished.");
+          else if (event.kind === "error") say("The agent stopped with an error. The details are on screen.");
+        }
         setEvents((prev) => (prev.some((e) => e.seq === event.seq) ? prev : [...prev, event]));
       }
     });
-  }, [relay, deviceId, sessionId, devices]);
+  }, [relay, deviceId, sessionId, devices, voiceDeviceId, say]);
 
   function chooseDevice(id: string) {
+    if (voice.live && id !== voice.deviceId) voice.end();
     setDeviceId(id);
     setSessionId(undefined);
     setSessions([]);
@@ -147,16 +183,16 @@ export function Workspace() {
   }
 
   function chooseSession(id?: string) {
+    lastSpoken.current = 0;
     setSessionId(id);
     setEvents([]);
     setProblem(undefined);
     setPane("chat");
   }
 
-  async function send(event?: FormEvent) {
-    event?.preventDefault();
-    const message = text.trim();
-    if (!relay || !deviceId || !message || sending) return;
+  /** Sends a prompt to the agent. Resolves to whether it was accepted. */
+  async function submit(message: string): Promise<boolean> {
+    if (!relay || !deviceId || !message || sending) return false;
     setSending(true);
     setProblem(undefined);
     try {
@@ -165,14 +201,47 @@ export function Workspace() {
         agent: sessionId ? undefined : agent,
         text: message,
       });
-      setText("");
       if (reply.payload && reply.payload.id !== sessionId) setSessionId(reply.payload.id);
+      return true;
     } catch (error) {
       setProblem(relayMessage(error));
+      return false;
     } finally {
       setSending(false);
     }
   }
+
+  async function send(event?: FormEvent) {
+    event?.preventDefault();
+    if (await submit(text.trim())) setText("");
+  }
+
+  /** What was said in free voice mode: a command, or a prompt for the agent. */
+  async function onHeard(spoken: string) {
+    const what = interpret(spoken);
+    if (!what || !deviceId) return;
+    if (what.kind === "end") {
+      voice.end();
+    } else if (what.kind === "stop") {
+      if (session?.status === "running") {
+        relay.send(deviceId, "session.stop", { session_id: sessionId });
+        say("Stopping the agent.");
+      } else {
+        say("The agent is not working on anything.");
+      }
+    } else if (!deviceOnline || state !== "open") {
+      say("The laptop is not reachable right now.");
+    } else if (session?.status === "running") {
+      say("The agent is still working. Say stop to stop it.");
+    } else if (!sessionId && !agent) {
+      say("There is no coding agent to use on this laptop.");
+    } else {
+      say((await submit(what.text)) ? "Sent." : "That could not be sent. The reason is on screen.");
+    }
+  }
+  useEffect(() => {
+    heard.current = (spoken) => void onHeard(spoken);
+  });
 
   function onComposerKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
@@ -212,6 +281,37 @@ export function Workspace() {
           </button>
         </div>
       </header>
+
+      <CallBar
+        status={call.status}
+        deviceName={devices?.find((d) => d.id === call.deviceId)?.name}
+        assistant={call.assistant}
+        muted={call.muted}
+        snippets={call.snippets}
+        problem={call.problem}
+        onMute={() => void call.toggleMute()}
+        onEnd={call.end}
+        onDismissSnippet={call.dismissSnippet}
+        onClearProblem={call.clearProblem}
+      />
+      <FreeVoiceBar
+        live={voice.live}
+        deviceName={devices?.find((d) => d.id === voice.deviceId)?.name}
+        phase={voice.phase}
+        hearing={voice.hearing}
+        canListen={voice.canListen}
+        notice={
+          (voiceIsFallback ? "The voice assistant is not available right now, so your browser is doing the talking. " : "") +
+          (voice.canListen
+            ? "What you say is sent to the agent as it was heard. Say \u201cstop\u201d to stop the agent, or \u201cend voice mode\u201d to finish."
+            : "Replies are read aloud. Type to answer.")
+        }
+        problem={voice.problem}
+        onMute={voice.toggleMute}
+        onInterrupt={voice.interrupt}
+        onEnd={voice.end}
+        onClearProblem={voice.clearProblem}
+      />
 
       <div className="flex min-h-0 flex-1">
         {/* Laptops */}
@@ -254,8 +354,8 @@ export function Workspace() {
             })}
           </ul>
           <div className="border-t border-line p-4">
-            <LinkButton href="/pair" variant="quiet" className="w-full">
-              Pair a laptop
+            <LinkButton href="/download" variant="quiet" className="w-full">
+              Add a laptop
             </LinkButton>
           </div>
         </section>
@@ -282,15 +382,30 @@ export function Workspace() {
               {!deviceOnline && (
                 <div className="px-4 pb-3">
                   <Notice tone="info">
-                    This laptop is offline. Wake it and run <span className="font-mono text-[0.8rem]">rcagentx run</span>.
+                    This laptop is offline. Wake it, open RCAgentX on it and check the switch is on.
                   </Notice>
                 </div>
               )}
               {deviceOnline && (
-                <div className="px-4 pb-3">
+                <div className="flex flex-col gap-2 px-4 pb-3">
                   <Button variant="signal" className="w-full" onClick={() => chooseSession(undefined)}>
                     New session
                   </Button>
+                  {call.status === "idle" && !voice.live && (
+                    <>
+                      <Button variant="quiet" className="w-full" onClick={() => void call.start(device.id)}>
+                        Call this laptop
+                      </Button>
+                      {voice.support.speak && (
+                        <button
+                          onClick={() => startFreeVoice(device.id, false)}
+                          className="min-h-9 text-sm underline underline-offset-4"
+                        >
+                          Use free voice mode instead
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
               <ul className="flex-1 overflow-y-auto">

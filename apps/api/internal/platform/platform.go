@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,6 +24,18 @@ type Config struct {
 	JWTSecret      string
 	WebURL         string
 	AllowedOrigins []string
+
+	// Voice is optional: without these the voice endpoint answers 503.
+	LiveKitURL       string
+	LiveKitKey       string
+	LiveKitSecret    string
+	VoiceGrantSecret string
+
+	// TrustedProxies are the networks our reverse proxy connects from.
+	TrustedProxies []string
+
+	// MetricsAddr is a private address for Prometheus to scrape; empty turns it off.
+	MetricsAddr string
 }
 
 // LoadConfig reads and validates the environment.
@@ -34,8 +47,17 @@ func LoadConfig() (Config, error) {
 		SupabaseURL: r.Required("SUPABASE_URL"),
 		JWTSecret:   r.Optional("SUPABASE_JWT_SECRET", ""),
 		WebURL:      r.Optional("WEB_URL", "http://localhost:3000"),
+
+		LiveKitURL:       r.Optional("LIVEKIT_URL", ""),
+		LiveKitKey:       r.Optional("LIVEKIT_API_KEY", ""),
+		LiveKitSecret:    r.Optional("LIVEKIT_API_SECRET", ""),
+		VoiceGrantSecret: r.Optional("VOICE_GRANT_SECRET", ""),
+		MetricsAddr:      r.Optional("API_METRICS_ADDR", ""),
 	}
 	cfg.AllowedOrigins = r.List("ALLOWED_ORIGINS", cfg.WebURL)
+	if v := r.Optional("TRUSTED_PROXIES", ""); v != "" {
+		cfg.TrustedProxies = strings.Split(v, ",")
+	}
 	return cfg, r.Err()
 }
 

@@ -37,8 +37,11 @@ type StartResult struct {
 	Code      string `json:"code"`
 	PollToken string `json:"poll_token"`
 	VerifyURL string `json:"verify_url"`
-	ExpiresIn int    `json:"expires_in"`
-	Interval  int    `json:"interval"`
+	// VerifyURLComplete opens the website with the code filled in, for apps
+	// that can open a browser. The user still has to confirm it there.
+	VerifyURLComplete string `json:"verify_url_complete"`
+	ExpiresIn         int    `json:"expires_in"`
+	Interval          int    `json:"interval"`
 }
 
 // PollResult is "pending" until the user approves, then carries the token.
@@ -95,11 +98,12 @@ func (s *Service) Start(ctx context.Context, deviceName, platform string) (Start
 			code, secret.Hash(pollToken), name, platform, codeTTL.Seconds())
 		if err == nil {
 			return StartResult{
-				Code:      code,
-				PollToken: pollToken,
-				VerifyURL: s.webURL + "/pair",
-				ExpiresIn: int(codeTTL.Seconds()),
-				Interval:  pollInterval,
+				Code:              code,
+				PollToken:         pollToken,
+				VerifyURL:         s.webURL + "/pair",
+				VerifyURLComplete: s.webURL + "/pair?code=" + code,
+				ExpiresIn:         int(codeTTL.Seconds()),
+				Interval:          pollInterval,
 			}, nil
 		}
 		var pgErr *pgconn.PgError
@@ -109,6 +113,28 @@ func (s *Service) Start(ctx context.Context, deviceName, platform string) (Start
 		return StartResult{}, apperr.Internal(err)
 	}
 	return StartResult{}, apperr.Internal(errors.New("pairing: could not allocate a unique code"))
+}
+
+const invalidCode = "That code is not valid or has expired. Start again on the laptop for a new one."
+
+// Lookup tells a signed-in user which laptop a code belongs to, without
+// approving it, so the website can ask "connect this laptop?" first.
+func (s *Service) Lookup(ctx context.Context, typedCode string) (ClaimResult, error) {
+	code := secret.NormalizeCode(typedCode)
+	if len(code) != 8 {
+		return ClaimResult{}, apperr.Invalid("Enter the 8 character code shown on your laptop.")
+	}
+	var res ClaimResult
+	err := s.db.QueryRow(ctx,
+		`select device_name, platform from public.pairing_requests
+		  where code = $1 and status = 'pending' and expires_at > now()`, code).Scan(&res.DeviceName, &res.Platform)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ClaimResult{}, apperr.NotFound(invalidCode)
+	}
+	if err != nil {
+		return ClaimResult{}, apperr.Internal(err)
+	}
+	return res, nil
 }
 
 // Claim attaches a pending request to the signed-in user.
@@ -129,7 +155,7 @@ func (s *Service) Claim(ctx context.Context, userID, typedCode string) (ClaimRes
 		  returning device_name, platform`, userID, code).Scan(&res.DeviceName, &res.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Same answer for unknown, expired and already used codes.
-		return ClaimResult{}, apperr.NotFound("That code is not valid or has expired. Run the pair command again for a new one.")
+		return ClaimResult{}, apperr.NotFound(invalidCode)
 	}
 	if err != nil {
 		return ClaimResult{}, apperr.Internal(err)
@@ -169,7 +195,7 @@ func (s *Service) Poll(ctx context.Context, pollToken string) (PollResult, error
 	case status == "consumed":
 		return PollResult{}, apperr.Gone("This pairing request was already used.")
 	case status == "pending" && expired:
-		return PollResult{}, apperr.Gone("The pairing code expired. Run the pair command again.")
+		return PollResult{}, apperr.Gone("The code expired before it was approved. Start again on the laptop.")
 	case status == "pending":
 		return PollResult{Status: "pending"}, nil
 	case userID == nil:

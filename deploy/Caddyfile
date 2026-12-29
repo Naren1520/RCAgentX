@@ -1,0 +1,29 @@
+# Caddy gets and renews TLS certificates for these names on its own. Each name
+# must already point at this server (DNS A record) and ports 80 and 443 must
+# be open, or the certificate request fails.
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header -Server
+}
+
+{$WEB_DOMAIN} {
+	import common
+	reverse_proxy web:3000
+}
+
+{$API_DOMAIN} {
+	import common
+	reverse_proxy api:8080
+}
+
+# WebSockets from browsers and laptops. Connections stay open for hours.
+{$RELAY_DOMAIN} {
+	header -Server
+	reverse_proxy relay:8081 {
+		stream_close_delay 5m
+	}
+}

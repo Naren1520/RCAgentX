@@ -26,6 +26,10 @@ type User struct {
 	ID        uuid.UUID
 	Email     string
 	ExpiresAt time.Time // when the access token stops being valid
+
+	// DeviceScope, when set, limits this caller to one device. It is set for
+	// the voice agent, which acts for a user on a single laptop.
+	DeviceScope string
 }
 
 type claims struct {

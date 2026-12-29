@@ -84,13 +84,14 @@ func (h *Hub) removeBrowser(c *client) {
 	}
 }
 
-// onlineDevices lists the connected devices owned by userID.
-func (h *Hub) onlineDevices(userID string) []string {
+// onlineDevices lists the connected devices owned by userID. A non-empty
+// scope limits the answer to that one device.
+func (h *Hub) onlineDevices(userID, scope string) []string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	out := []string{}
 	for id, c := range h.devices {
-		if c.userID == userID {
+		if c.userID == userID && (scope == "" || scope == id) {
 			out = append(out, id)
 		}
 	}
@@ -106,18 +107,23 @@ func (h *Hub) toDevice(userID, deviceID string, msg []byte) error {
 	if c == nil || c.userID != userID {
 		return errDeviceOffline
 	}
+	relayed.WithLabelValues("to_device").Inc()
 	return c.enqueue(msg)
 }
 
-// toBrowsers delivers msg to every browser of userID.
-func (h *Hub) toBrowsers(userID string, msg []byte) {
+// toBrowsers delivers a message from deviceID to every browser of userID,
+// skipping connections limited to a different device.
+func (h *Hub) toBrowsers(userID, deviceID string, msg []byte) {
 	h.mu.RLock()
 	targets := make([]*client, 0, len(h.browsers[userID]))
 	for c := range h.browsers[userID] {
-		targets = append(targets, c)
+		if c.scope == "" || c.scope == deviceID {
+			targets = append(targets, c)
+		}
 	}
 	h.mu.RUnlock()
 	for _, c := range targets {
+		relayed.WithLabelValues("to_browser").Inc()
 		_ = c.enqueue(msg)
 	}
 }

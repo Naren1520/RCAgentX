@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rcagentx/packages/common/apperr"
+	"rcagentx/packages/common/secret"
 )
 
 // MaxPerUser caps active devices on one account.
@@ -103,6 +104,14 @@ func (s *Store) Revoke(ctx context.Context, userID, id string) (bool, error) {
 	return tag.RowsAffected() > 0, err
 }
 
+// RevokeByToken revokes the device that holds this token. It is how a laptop
+// signs itself out: the token proves which device is asking.
+func (s *Store) RevokeByToken(ctx context.Context, tokenHash []byte) (bool, error) {
+	tag, err := s.db.Exec(ctx,
+		`update public.devices set revoked_at = now() where token_hash = $1 and revoked_at is null`, tokenHash)
+	return tag.RowsAffected() > 0, err
+}
+
 // InsertTx creates a device inside another feature's transaction (pairing).
 func InsertTx(ctx context.Context, tx pgx.Tx, userID, name, platform string, tokenHash []byte) (string, error) {
 	var id string
@@ -152,6 +161,34 @@ func (s *Service) Revoke(ctx context.Context, userID, id string) error {
 		return apperr.NotFound("That device does not exist.")
 	}
 	return nil
+}
+
+// RevokeSelf ends a laptop's own access. An unknown or already revoked token
+// gets the same answer as a valid one, so the endpoint cannot be used to test
+// whether a token is real.
+func (s *Service) RevokeSelf(ctx context.Context, deviceToken string) error {
+	if !strings.HasPrefix(deviceToken, secret.DeviceTokenPrefix) {
+		return apperr.Unauthorized("A device token is required.")
+	}
+	if _, err := s.store.RevokeByToken(ctx, secret.Hash(deviceToken)); err != nil {
+		return apperr.Internal(err)
+	}
+	return nil
+}
+
+// NameFor returns the name of an active device owned by userID.
+func (s *Service) NameFor(ctx context.Context, userID, deviceID string) (string, error) {
+	var name string
+	err := s.store.db.QueryRow(ctx,
+		`select name from public.devices where id = $2::uuid and user_id = $1::uuid and revoked_at is null`,
+		userID, deviceID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.NotFound("That device does not exist.")
+	}
+	if err != nil {
+		return "", apperr.Internal(err)
+	}
+	return name, nil
 }
 
 // EnsureCapacity fails when the account already has MaxPerUser devices.

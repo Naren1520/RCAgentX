@@ -1,0 +1,65 @@
+# Prometheus alert rules for RCAgentX. Load with `rule_files` in prometheus.yml
+# and route the alerts to email, Slack or a pager with Alertmanager.
+groups:
+  - name: rcagentx
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"rcagentx-.*"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.job }} is not answering"
+          description: "Prometheus could not scrape {{ $labels.instance }} for 2 minutes. The process is down or unreachable."
+
+      - alert: HighErrorRate
+        # More than 5% of API requests failing with a server error.
+        expr: |
+          sum(rate(rcagentx_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(rcagentx_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "The API is returning server errors"
+          description: "{{ $value | humanizePercentage }} of requests failed over the last 5 minutes. Check Sentry for the cause."
+
+      - alert: SlowRequests
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, route) (rate(rcagentx_http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels:
+          severity: warn
+        annotations:
+          summary: "{{ $labels.route }} is slow"
+          description: "95% of requests to {{ $labels.route }} take longer than {{ $value | humanizeDuration }}. Usually the database."
+
+      - alert: AllLaptopsDisconnected
+        # Every laptop dropping at once means the relay or its network broke, not the laptops.
+        expr: rcagentx_relay_connections{kind="device"} == 0 and rcagentx_relay_connections{kind="device"} offset 10m > 5
+        for: 3m
+        labels:
+          severity: page
+        annotations:
+          summary: "Every laptop disconnected from the relay"
+          description: "There were laptops connected 10 minutes ago and now there are none."
+
+      - alert: PairingAbuse
+        # Many refused pairing attempts suggests someone guessing codes.
+        expr: sum(rate(rcagentx_http_requests_total{route=~"/v1/pairing/.*", status=~"401|404|429"}[10m])) > 1
+        for: 10m
+        labels:
+          severity: warn
+        annotations:
+          summary: "Unusual number of failed pairing attempts"
+          description: "More than one refused pairing request per second for 10 minutes."
+
+      - alert: HighMemory
+        expr: process_resident_memory_bytes{job=~"rcagentx-.*"} > 1.5e9
+        for: 15m
+        labels:
+          severity: warn
+        annotations:
+          summary: "{{ $labels.job }} is using a lot of memory"
+          description: "{{ $labels.job }} has used over 1.5 GB for 15 minutes."

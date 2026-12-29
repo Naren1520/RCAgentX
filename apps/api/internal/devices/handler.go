@@ -2,6 +2,7 @@ package devices
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -11,7 +12,8 @@ import (
 	"rcagentx/packages/common/httpx"
 )
 
-// Handler is the HTTP layer for devices. All routes require a signed-in user.
+// Handler is the HTTP layer for devices. Routes need a signed-in user, apart
+// from SelfRoutes, which a laptop calls with its device token.
 type Handler struct {
 	svc *Service
 }
@@ -22,6 +24,23 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/devices", httpx.Wrap(h.list))
 	r.Patch("/devices/{id}", httpx.Wrap(h.rename))
 	r.Delete("/devices/{id}", httpx.Wrap(h.revoke))
+}
+
+// SelfRoutes are called by a laptop with its own device token, not by a user.
+func (h *Handler) SelfRoutes(r chi.Router) {
+	r.Delete("/device", httpx.Wrap(h.revokeSelf))
+}
+
+func (h *Handler) revokeSelf(w http.ResponseWriter, r *http.Request) error {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return apperr.Unauthorized("A device token is required.")
+	}
+	if err := h.svc.RevokeSelf(r.Context(), strings.TrimSpace(token)); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func deviceID(r *http.Request) (string, error) {

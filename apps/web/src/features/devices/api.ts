@@ -19,6 +19,11 @@ export function removeDevice(id: string): Promise<void> {
   return api<void>(`/v1/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+/** Which laptop a code belongs to, without approving it. */
+export function lookupPairingCode(code: string): Promise<{ device_name: string; platform: Device["platform"] }> {
+  return api("/v1/pairing/lookup", { method: "POST", body: { code } });
+}
+
 export function claimPairingCode(code: string): Promise<{ device_name: string; platform: Device["platform"] }> {
   return api("/v1/pairing/claim", { method: "POST", body: { code } });
 }

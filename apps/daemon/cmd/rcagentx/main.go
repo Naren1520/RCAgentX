@@ -16,17 +16,12 @@ import (
 	"syscall"
 
 	"rcagentx/apps/daemon/internal/agents"
+	"rcagentx/apps/daemon/internal/buildinfo"
 	"rcagentx/apps/daemon/internal/creds"
 	"rcagentx/apps/daemon/internal/link"
 	"rcagentx/apps/daemon/internal/pairing"
 	"rcagentx/apps/daemon/internal/power"
 	"rcagentx/apps/daemon/internal/sessions"
-)
-
-// Release builds set these with -ldflags "-X main.defaultAPIURL=https://...".
-var (
-	defaultAPIURL   = "http://localhost:8080"
-	defaultRelayURL = "ws://localhost:8081"
 )
 
 const usage = `rcagentx connects this laptop's coding agents to your RCAgentX account.
@@ -56,7 +51,7 @@ func main() {
 	case "status":
 		err = cmdStatus()
 	case "unpair":
-		err = cmdUnpair()
+		err = cmdUnpair(ctx)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -69,13 +64,6 @@ func main() {
 	}
 }
 
-func env(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
-}
-
 func cmdPair(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
 	host, _ := os.Hostname()
@@ -85,8 +73,7 @@ func cmdPair(ctx context.Context, args []string) error {
 	name := fs.String("name", host, "name shown for this laptop on the website")
 	_ = fs.Parse(args)
 
-	apiURL := env("RCAGENTX_API_URL", defaultAPIURL)
-	relayURL := env("RCAGENTX_RELAY_URL", defaultRelayURL)
+	apiURL, relayURL := buildinfo.Servers()
 	if err := creds.CheckURL(apiURL, "https", "http"); err != nil {
 		return err
 	}
@@ -94,6 +81,10 @@ func cmdPair(ctx context.Context, args []string) error {
 		return err
 	}
 
+	store, err := creds.Open()
+	if err != nil {
+		return err
+	}
 	client := pairing.NewClient(apiURL)
 	start, err := client.Begin(ctx, *name, runtime.GOOS)
 	if err != nil {
@@ -108,7 +99,7 @@ func cmdPair(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := creds.Save(creds.Credentials{
+	if err := store.Save(creds.Credentials{
 		APIURL: apiURL, RelayURL: relayURL,
 		DeviceID: approved.DeviceID, DeviceName: *name, DeviceToken: approved.DeviceToken,
 	}); err != nil {
@@ -124,7 +115,14 @@ func cmdRun(ctx context.Context, args []string) error {
 	allowEdits := fs.Bool("allow-edits", false, "let agents edit files in the folder (default: read-only)")
 	_ = fs.Parse(args)
 
-	c, err := creds.Load()
+	store, err := creds.Open()
+	if err != nil {
+		return err
+	}
+	c, err := store.Load()
+	if errors.Is(err, creds.ErrNotPaired) {
+		return errors.New("this laptop is not paired yet; run `rcagentx pair` first")
+	}
 	if err != nil {
 		return err
 	}
@@ -149,7 +147,9 @@ func cmdRun(ctx context.Context, args []string) error {
 		return err
 	}
 	registry := agents.NewRegistry()
-	mgr, err := sessions.NewManager(ctx, filepath.Join(dataDir, "sessions"), workDir, mode, registry)
+	// One transcript folder per pairing, so another account pairing this
+	// laptop later never sees these.
+	mgr, err := sessions.NewManager(ctx, filepath.Join(dataDir, "sessions", c.DeviceID), workDir, mode, registry)
 	if err != nil {
 		return err
 	}
@@ -176,7 +176,11 @@ func cmdRun(ctx context.Context, args []string) error {
 }
 
 func cmdStatus() error {
-	c, err := creds.Load()
+	store, err := creds.Open()
+	if err != nil {
+		return err
+	}
+	c, err := store.Load()
 	if errors.Is(err, creds.ErrNotPaired) {
 		fmt.Println("Not paired. Run `rcagentx pair`.")
 		return nil
@@ -188,10 +192,31 @@ func cmdStatus() error {
 	return nil
 }
 
-func cmdUnpair() error {
-	if err := creds.Delete(); err != nil {
+func cmdUnpair(ctx context.Context) error {
+	store, err := creds.Open()
+	if err != nil {
 		return err
 	}
-	fmt.Println("Credentials removed from this laptop. Also remove the laptop on the website to revoke its access.")
+	c, err := store.Load()
+	if errors.Is(err, creds.ErrNotPaired) {
+		fmt.Println("This laptop is not paired.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// End the access on the server too, then forget everything locally.
+	revokeErr := pairing.NewClient(c.APIURL).RevokeSelf(ctx, c.DeviceToken)
+	if dataDir, err := creds.Dir(); err == nil {
+		_ = os.RemoveAll(filepath.Join(dataDir, "sessions", c.DeviceID))
+	}
+	if err := store.Delete(); err != nil {
+		return err
+	}
+	if revokeErr != nil {
+		fmt.Println("Removed from this laptop, but the server could not be reached. Also remove the laptop on the website to end its access.")
+		return nil
+	}
+	fmt.Println("This laptop is unpaired and its access has ended.")
 	return nil
 }

@@ -1,0 +1,105 @@
+# Production stack for one server. Caddy terminates TLS (certificates are
+# issued and renewed automatically) and forwards to the services, which are
+# not reachable from outside on their own.
+#
+#   docker compose --env-file .env pull
+#   docker compose --env-file .env up -d
+#
+# Postgres and sign-in live in the hosted Supabase project; voice calls use a
+# hosted LiveKit project. Nothing here stores data except Caddy's certificates.
+name: rcagentx
+
+x-service: &service
+  restart: unless-stopped
+  env_file: .env
+  networks: [internal]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL}
+      WEB_DOMAIN: ${WEB_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+      RELAY_DOMAIN: ${RELAY_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [internal]
+    depends_on:
+      api: { condition: service_healthy }
+      relay: { condition: service_healthy }
+      web: { condition: service_healthy }
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  api:
+    <<: *service
+    image: ${IMAGE_PREFIX}/rcagentx-api:${IMAGE_TAG:-latest}
+    environment:
+      API_ADDR: ":8080"
+      API_METRICS_ADDR: ":9100"
+      TRUSTED_PROXIES: ${INTERNAL_SUBNET:-10.89.0.0/24}
+
+  relay:
+    <<: *service
+    image: ${IMAGE_PREFIX}/rcagentx-relay:${IMAGE_TAG:-latest}
+    environment:
+      RELAY_ADDR: ":8081"
+      RELAY_METRICS_ADDR: ":9101"
+      TRUSTED_PROXIES: ${INTERNAL_SUBNET:-10.89.0.0/24}
+
+  web:
+    <<: *service
+    image: ${IMAGE_PREFIX}/rcagentx-web:${IMAGE_TAG:-latest}
+    env_file: []
+    tmpfs: [/app/.next/cache]
+
+  voice:
+    <<: *service
+    image: ${IMAGE_PREFIX}/rcagentx-voice:${IMAGE_TAG:-latest}
+    profiles: [voice]
+    environment:
+      RELAY_URL: ws://relay:8081
+      RELAY_PRIVATE_HOSTS: relay
+      VOICE_METRICS_PORT: "9102"
+    tmpfs: [/tmp]
+    depends_on:
+      relay: { condition: service_healthy }
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [monitoring]
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
+    volumes:
+      - ./monitoring:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    # Reachable only from the server itself. Use an SSH tunnel to look at it.
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [internal]
+
+networks:
+  internal:
+    ipam:
+      config:
+        # Fixed so the services know which addresses are our own proxy.
+        - subnet: ${INTERNAL_SUBNET:-10.89.0.0/24}
+
+volumes:
+  caddy_data:
+  caddy_config:
+  prometheus_data:

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>RCAgentX</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="wordmark">RCAgentX</span>
+    </header>
+
+    <div id="problem" class="problem" role="alert" hidden>
+      <div>
+        <p class="problem-title" id="problem-title"></p>
+        <p id="problem-detail"></p>
+      </div>
+      <button type="button" class="link" id="problem-close">Dismiss</button>
+    </div>
+
+    <main>
+      <!-- First run from the Downloads folder -->
+      <section id="screen-install" hidden>
+        <h1>Install RCAgentX</h1>
+        <p class="lede">
+          It is installed for your Windows account only. No administrator password is needed, and you can remove it any
+          time from Installed apps.
+        </p>
+        <dl class="facts">
+          <div>
+            <dt>Goes into</dt>
+            <dd class="path" id="install-path"></dd>
+          </div>
+        </dl>
+        <label class="check">
+          <input type="checkbox" id="install-autostart" checked />
+          <span>Start RCAgentX when this laptop starts, so you can reach it after a restart</span>
+        </label>
+        <button type="button" class="button primary" id="install-go">Install</button>
+      </section>
+
+      <!-- Not connected to an account -->
+      <section id="screen-signed-out" hidden>
+        <h1>Reach this laptop from your phone</h1>
+        <p class="lede">
+          Sign in to connect this laptop to your RCAgentX account. Then you can check on its coding agents, and send them
+          work, from anywhere.
+        </p>
+        <button type="button" class="button primary" id="sign-in">Sign in</button>
+        <p class="note">
+          Signing in opens the RCAgentX website in your browser. Your password is typed there, never into this app.
+        </p>
+      </section>
+
+      <!-- Waiting for approval in the browser -->
+      <section id="screen-signing-in" hidden>
+        <h1>Confirm in your browser</h1>
+        <p class="lede">A page has opened in your browser. Check that it shows this code, then choose Connect this laptop.</p>
+        <p class="code" id="code" aria-label="Sign-in code"></p>
+        <p class="waiting"><span class="pulse" aria-hidden="true"></span><span id="code-wait">Waiting for you to confirm</span></p>
+        <div class="row">
+          <button type="button" class="button quiet" id="open-page">Open the page again</button>
+          <button type="button" class="button quiet" id="copy-code">Copy code</button>
+        </div>
+        <button type="button" class="link" id="cancel-sign-in">Cancel</button>
+      </section>
+
+      <!-- Signed in -->
+      <section id="screen-main" hidden>
+        <div class="power" id="power">
+          <div>
+            <p class="power-word" id="power-word">Off</p>
+            <p class="power-line" id="power-line"></p>
+          </div>
+          <button type="button" class="switch big" id="power-switch" role="switch" aria-checked="false" aria-label="Reachable from your account">
+            <span></span>
+          </button>
+        </div>
+
+        <h2>Project folder</h2>
+        <div class="field">
+          <p class="path" id="folder"></p>
+          <button type="button" class="button quiet small" id="choose-folder">Change</button>
+        </div>
+        <p class="note">Agents work inside this folder and nowhere else on the laptop.</p>
+
+        <div class="setting">
+          <div>
+            <p class="setting-name">Let agents change files</p>
+            <p class="note" id="edits-note"></p>
+          </div>
+          <button type="button" class="switch" id="edits-switch" role="switch" aria-checked="false" aria-label="Let agents change files"><span></span></button>
+        </div>
+
+        <div class="setting">
+          <div>
+            <p class="setting-name">Start when this laptop starts</p>
+            <p class="note">Keeps the laptop reachable after a restart.</p>
+          </div>
+          <button type="button" class="switch" id="autostart-switch" role="switch" aria-checked="false" aria-label="Start when this laptop starts"><span></span></button>
+        </div>
+
+        <div class="heading-row">
+          <h2>Coding agents on this laptop</h2>
+          <button type="button" class="link" id="refresh-agents">Look again</button>
+        </div>
+        <ul class="agents" id="agents"></ul>
+      </section>
+    </main>
+
+    <footer id="footer" hidden>
+      <p><span id="device-name"></span></p>
+      <p class="footer-links">
+        <button type="button" class="link" id="sign-out">Sign out</button>
+        <button type="button" class="link" id="open-logs">Log folder</button>
+        <span id="version"></span>
+      </p>
+    </footer>
+
+    <script src="app.js"></script>
+  </body>
+</html>

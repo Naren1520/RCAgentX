@@ -86,6 +86,7 @@ func (s *Server) HandleBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c := newClient(ws, user.ID.String(), "")
+	c.scope = user.DeviceScope
 	if !s.hub.addBrowser(c, maxBrowsersPerUser) {
 		_ = ws.Close(closeTooMany, "too many open tabs")
 		return
@@ -103,7 +104,7 @@ func (s *Server) HandleBrowser(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	ok, _ := protocol.New(protocol.TypeAuthOK, env.ID, "", protocol.AuthOKPayload{Online: s.hub.onlineDevices(c.userID)})
+	ok, _ := protocol.New(protocol.TypeAuthOK, env.ID, "", protocol.AuthOKPayload{Online: s.hub.onlineDevices(c.userID, c.scope)})
 	c.sendEnvelope(ok)
 
 	// The connection may not outlive the access token. The browser sends a
@@ -133,7 +134,7 @@ func (s *Server) HandleBrowser(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case env.Type == protocol.TypeAuth:
 			fresh, err := s.verifyAuth(env)
-			if err != nil || fresh.ID != user.ID {
+			if err != nil || fresh.ID != user.ID || fresh.DeviceScope != user.DeviceScope {
 				c.close("invalid session")
 				continue
 			}
@@ -142,6 +143,10 @@ func (s *Server) HandleBrowser(w http.ResponseWriter, r *http.Request) {
 		case protocol.BrowserToDevice[env.Type]:
 			if env.DeviceID == "" {
 				c.sendEnvelope(protocol.NewError(env.ID, "", "invalid_request", "Choose a laptop first."))
+				continue
+			}
+			if user.DeviceScope != "" && env.DeviceID != user.DeviceScope {
+				c.sendEnvelope(protocol.NewError(env.ID, env.DeviceID, "forbidden", "This call can only reach the laptop it was started for."))
 				continue
 			}
 			raw, _ := json.Marshal(env)
@@ -220,7 +225,7 @@ func (s *Server) HandleDevice(w http.ResponseWriter, r *http.Request) {
 		// Stamp the sender ourselves so a daemon cannot speak for another device.
 		env.DeviceID = c.deviceID
 		raw, _ := json.Marshal(env)
-		s.hub.toBrowsers(c.userID, raw)
+		s.hub.toBrowsers(c.userID, c.deviceID, raw)
 	}
 }
 
@@ -249,7 +254,7 @@ func (s *Server) revalidate(ctx context.Context, c *client) {
 func (s *Server) announce(c *client, online bool) {
 	env, _ := protocol.New(protocol.TypePresence, "", c.deviceID, protocol.PresencePayload{Online: online})
 	raw, _ := json.Marshal(env)
-	s.hub.toBrowsers(c.userID, raw)
+	s.hub.toBrowsers(c.userID, c.deviceID, raw)
 }
 
 func (s *Server) verifyAuth(env protocol.Envelope) (authn.User, error) {

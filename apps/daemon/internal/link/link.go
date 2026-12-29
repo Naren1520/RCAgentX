@@ -23,7 +23,7 @@ import (
 
 // ErrUnpaired means the relay rejected the device token: the laptop was
 // removed from the account. Retrying cannot fix that.
-var ErrUnpaired = errors.New("this laptop is no longer paired with your account; run `rcagentx pair` again")
+var ErrUnpaired = errors.New("this laptop was removed from your account; sign in again to reconnect it")
 
 const (
 	minBackoff = time.Second
@@ -36,6 +36,10 @@ type Link struct {
 	token    string
 	registry *agents.Registry
 	sessions *sessions.Manager
+
+	// OnStatus, if set before Run, is told each time the connection comes up
+	// (connected, nil) or goes down (not connected, why).
+	OnStatus func(connected bool, err error)
 
 	mu  sync.Mutex
 	out chan []byte // nil while disconnected
@@ -60,6 +64,9 @@ func (l *Link) Run(ctx context.Context) error {
 		}
 		if errors.Is(err, ErrUnpaired) {
 			return err
+		}
+		if l.OnStatus != nil {
+			l.OnStatus(false, err)
 		}
 		if time.Since(started) > 30*time.Second {
 			backoff = minBackoff // it was a healthy connection; start over
@@ -90,6 +97,9 @@ func (l *Link) connect(ctx context.Context) error {
 	defer ws.CloseNow()
 	ws.SetReadLimit(protocol.MaxMessageBytes)
 	slog.Info("connected to relay")
+	if l.OnStatus != nil {
+		l.OnStatus(true, nil)
+	}
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()

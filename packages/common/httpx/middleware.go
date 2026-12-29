@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -201,15 +200,4 @@ func (l *Limiter) ByIP(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// ClientIP returns the peer address. It deliberately ignores X-Forwarded-For:
-// that header is client-controlled unless a trusted proxy overwrites it, so
-// honour it at the proxy (rewrite RemoteAddr there), not here.
-func ClientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

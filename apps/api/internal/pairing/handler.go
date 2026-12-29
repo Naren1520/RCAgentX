@@ -28,7 +28,31 @@ func (h *Handler) PublicRoutes(r chi.Router) {
 
 // UserRoutes require a signed-in user.
 func (h *Handler) UserRoutes(r chi.Router) {
+	r.Post("/pairing/lookup", httpx.Wrap(h.lookup))
 	r.Post("/pairing/claim", httpx.Wrap(h.claim))
+}
+
+// lookup shares the claim limiter: both let a signed-in user test a code.
+func (h *Handler) lookup(w http.ResponseWriter, r *http.Request) error {
+	user, err := authn.UserFrom(r.Context())
+	if err != nil {
+		return err
+	}
+	if !h.claimLimiter.Allow(user.ID.String()) {
+		return apperr.TooManyRequests()
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		return err
+	}
+	res, err := h.svc.Lookup(r.Context(), body.Code)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, res)
+	return nil
 }
 
 func (h *Handler) start(w http.ResponseWriter, r *http.Request) error {

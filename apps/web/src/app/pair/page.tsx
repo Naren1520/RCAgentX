@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
 import { PairForm } from "@/features/pairing/PairForm";
 import { Wordmark } from "@/shared/ui/controls";
 
-export const metadata: Metadata = { title: "Pair a laptop" };
+export const metadata: Metadata = { title: "Connect a laptop" };
 
 export default function Page() {
   return (
@@ -11,12 +13,14 @@ export default function Page() {
         <Wordmark href="/app" />
       </header>
       <main className="mx-auto w-full max-w-md flex-1 px-5 py-12 sm:py-20">
-        <h1 className="text-3xl">Pair a laptop</h1>
+        <h1 className="text-3xl">Connect a laptop</h1>
         <p className="mt-3 mb-8 text-moss">
-          On the laptop, run <span className="font-mono text-[0.9rem] text-ink">rcagentx pair</span> and type the code it
-          shows here.
+          Install the RCAgentX app on the laptop and choose Sign in. It opens this page for you, or shows a code to type
+          here. <Link href="/download" className="font-semibold text-ink underline underline-offset-4">Get the app</Link>
         </p>
-        <PairForm />
+        <Suspense fallback={<p className="text-moss">Loading…</p>}>
+          <PairForm />
+        </Suspense>
       </main>
     </div>
   );

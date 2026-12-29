@@ -18,9 +18,14 @@ type Start struct {
 	Code      string `json:"code"`
 	PollToken string `json:"poll_token"`
 	VerifyURL string `json:"verify_url"`
-	ExpiresIn int    `json:"expires_in"`
-	Interval  int    `json:"interval"`
+	// VerifyURLComplete opens the website with the code already filled in.
+	VerifyURLComplete string `json:"verify_url_complete"`
+	ExpiresIn         int    `json:"expires_in"`
+	Interval          int    `json:"interval"`
 }
+
+// ErrExpired means the code ran out before anyone approved it.
+var ErrExpired = errors.New("the code expired before it was approved; start again")
 
 // Approved carries the device token, delivered once.
 type Approved struct {
@@ -60,7 +65,7 @@ func (c *Client) post(ctx context.Context, path string, in, out any) error {
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("cannot reach the RCAgentX server at %s: %w", c.baseURL, err)
+		return fmt.Errorf("cannot reach the RCAgentX server: %w", err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
@@ -86,6 +91,25 @@ func (c *Client) post(ctx context.Context, path string, in, out any) error {
 	return nil
 }
 
+// RevokeSelf ends this laptop's access on the server, using its own token.
+func (c *Client) RevokeSelf(ctx context.Context, deviceToken string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/v1/device", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+deviceToken)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("cannot reach the RCAgentX server: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode >= 400 {
+		return &APIError{Status: resp.StatusCode, Message: fmt.Sprintf("server returned HTTP %d", resp.StatusCode)}
+	}
+	return nil
+}
+
 // Begin asks the server for a pairing code.
 func (c *Client) Begin(ctx context.Context, deviceName, platform string) (Start, error) {
 	var s Start
@@ -106,7 +130,7 @@ func (c *Client) Wait(ctx context.Context, s Start) (Approved, error) {
 		case <-time.After(interval):
 		}
 		if time.Now().After(deadline) {
-			return Approved{}, errors.New("the pairing code expired before it was entered; run `rcagentx pair` again")
+			return Approved{}, ErrExpired
 		}
 
 		var res Approved

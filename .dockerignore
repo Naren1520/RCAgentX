@@ -1,0 +1,15 @@
+# Keep secrets and local build output out of every image.
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+.claude
+bin
+deploy
+supabase
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+*.md

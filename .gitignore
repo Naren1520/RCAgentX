@@ -32,3 +32,8 @@ Thumbs.db
 
 # Local assistant settings
 .claude/
+
+# Python (voice service)
+.venv/
+__pycache__/
+*.pyc

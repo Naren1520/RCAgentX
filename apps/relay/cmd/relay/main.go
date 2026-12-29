@@ -2,12 +2,15 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,28 +21,54 @@ import (
 	"rcagentx/packages/common/authn"
 	"rcagentx/packages/common/config"
 	"rcagentx/packages/common/httpx"
+	"rcagentx/packages/common/observe"
+	"rcagentx/packages/common/voicegrant"
 )
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	if err := run(); err != nil {
+	// `<binary> healthcheck` is the container health probe.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		if err := httpx.Healthcheck(cmp.Or(os.Getenv("RELAY_ADDR"), ":8081")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// Local .env first, so the logger and error reporting see its settings.
+	if err := config.LoadDotEnv(".env"); err != nil {
 		slog.Error("relay stopped", "err", err)
+		os.Exit(1)
+	}
+	flush, err := observe.Setup("relay")
+	if err != nil {
+		slog.Warn("error reporting is off: SENTRY_DSN is not usable", "err", err)
+	}
+	err = run()
+	if err != nil {
+		slog.Error("relay stopped", "err", err)
+	}
+	flush()
+	if err != nil {
 		os.Exit(1)
 	}
 }
 
 func run() error {
-	if err := config.LoadDotEnv(".env"); err != nil {
-		return err
-	}
 	var r config.Reader
 	addr := r.Optional("RELAY_ADDR", ":8081")
 	databaseURL := r.Required("DATABASE_URL")
 	supabaseURL := r.Required("SUPABASE_URL")
 	jwtSecret := r.Optional("SUPABASE_JWT_SECRET", "")
+	voiceSecret := r.Optional("VOICE_GRANT_SECRET", "")
+	metricsAddr := r.Optional("RELAY_METRICS_ADDR", "")
 	origins := r.List("ALLOWED_ORIGINS", r.Optional("WEB_URL", "http://localhost:3000"))
 	if err := r.Err(); err != nil {
 		return err
+	}
+	if v := os.Getenv("TRUSTED_PROXIES"); v != "" {
+		if err := httpx.TrustProxies(strings.Split(v, ",")); err != nil {
+			return err
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -62,8 +91,18 @@ func run() error {
 		return err
 	}
 
+	// Voice grants are accepted only when a signing secret is configured.
+	var grants *voicegrant.Signer
+	if voiceSecret != "" {
+		if grants, err = voicegrant.NewSigner(voiceSecret); err != nil {
+			return err
+		}
+	}
+
 	hub := gateway.NewHub()
-	gw := gateway.NewServer(hub, verifier, deviceauth.NewStore(db), origins)
+	gateway.RegisterMetrics(hub)
+	observe.ServeMetrics(ctx, metricsAddr)
+	gw := gateway.NewServer(hub, gateway.GrantVerifier{Users: verifier, Grants: grants}, deviceauth.NewStore(db), origins)
 
 	// Connection attempts are limited per address; messages are limited per
 	// connection inside the gateway.

@@ -79,6 +79,7 @@ export function SignupForm() {
   const [problem, setProblem] = useState<string>();
   const [errors, setErrors] = useState<FieldErrors>({});
   const [sentTo, setSentTo] = useState<string>();
+  const [resent, setResent] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,12 +112,37 @@ export function SignupForm() {
     }
   }
 
+  async function resend() {
+    if (!sentTo) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const { error } = await supabase().auth.resend({ type: "signup", email: sentTo });
+      setResent(!error);
+      if (error) setProblem(authMessage(error));
+    } catch {
+      setProblem("Cannot reach the sign-in service. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (sentTo) {
     return (
-      <Notice tone="info">
-        We sent a confirmation link to {sentTo}. Open it on this device to finish creating your account. If an account
-        already exists for that address, sign in instead.
-      </Notice>
+      <div className="flex flex-col gap-5">
+        <Notice tone="info">
+          We sent a confirmation link to {sentTo}. Open it to finish creating your account. If an account already
+          exists for that address, sign in instead.
+        </Notice>
+        {problem && <Notice tone="error">{problem}</Notice>}
+        <p className="text-sm text-moss">
+          Nothing after a few minutes? Check your spam folder, or{" "}
+          <button type="button" onClick={() => void resend()} disabled={busy} className="font-semibold text-ink underline underline-offset-4 disabled:opacity-50">
+            {resent ? "sent again" : "send it again"}
+          </button>
+          .
+        </p>
+      </div>
     );
   }
 
@@ -137,6 +163,17 @@ export function SignupForm() {
       <Button type="submit" busy={busy}>
         {busy ? "Creating account…" : "Create account"}
       </Button>
+      <p className="text-sm text-moss">
+        By creating an account you agree to the{" "}
+        <Link href="/terms" className="underline underline-offset-4 hover:text-ink">
+          terms of use
+        </Link>{" "}
+        and the{" "}
+        <Link href="/privacy" className="underline underline-offset-4 hover:text-ink">
+          privacy policy
+        </Link>
+        .
+      </p>
     </form>
   );
 }

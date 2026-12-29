@@ -139,7 +139,9 @@ func probe(ctx context.Context, name, label, binary string) protocol.Agent {
 	a.Available = true
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, path, "--version").Output(); err == nil {
+	version := exec.CommandContext(ctx, path, "--version")
+	noWindow(version)
+	if out, err := version.Output(); err == nil {
 		a.Version = firstLine(string(out))
 	}
 	return a
@@ -197,6 +199,7 @@ func runLines(ctx context.Context, dir, binary string, args []string, prompt str
 		return fmt.Errorf("%s is not installed on this laptop", binary)
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
+	noWindow(cmd)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(prompt)
 	stderr := &tailBuffer{n: 4096}

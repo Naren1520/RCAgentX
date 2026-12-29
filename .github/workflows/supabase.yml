@@ -1,0 +1,49 @@
+# Applies database migrations and the sign-in and email settings to the hosted
+# Supabase project. Runs when supabase/ changes on main, and by hand.
+#
+#   Variables: SUPABASE_PROJECT_REF, SITE_URL, SMTP_HOST, SMTP_PORT,
+#              SMTP_USER, SMTP_FROM
+#   Secrets:   SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD, SMTP_PASS
+#
+# Skipped until SUPABASE_PROJECT_REF is set.
+name: Supabase
+
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Migrations and settings
+    if: vars.SUPABASE_PROJECT_REF != ''
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      SMTP_ENABLED: "true"
+      SMTP_HOST: ${{ vars.SMTP_HOST }}
+      SMTP_PORT: ${{ vars.SMTP_PORT }}
+      SMTP_USER: ${{ vars.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      SMTP_FROM: ${{ vars.SMTP_FROM }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - run: supabase link --project-ref "${{ vars.SUPABASE_PROJECT_REF }}"
+      - name: Database migrations
+        run: supabase db push
+      - name: Sign-in and email settings
+        run: supabase config push --yes

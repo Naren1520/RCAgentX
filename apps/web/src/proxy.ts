@@ -46,7 +46,8 @@ export async function proxy(request: NextRequest) {
     return res;
   };
 
-  if (!signedIn && matches(path, SIGNED_IN_ONLY)) return redirect("/login", path);
+  // The query is kept so a link from the desktop app (/pair?code=...) survives signing in.
+  if (!signedIn && matches(path, SIGNED_IN_ONLY)) return redirect("/login", path + request.nextUrl.search);
   if (signedIn && matches(path, SIGNED_OUT_ONLY)) return redirect("/app");
   return response;
 }

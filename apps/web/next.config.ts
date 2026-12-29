@@ -10,14 +10,24 @@ function origin(value: string | undefined): string {
   }
 }
 
-// The browser may only talk to this site, Supabase Auth, our API and our relay.
+// LiveKit signals over WebSocket and checks reachability over HTTP on the same host.
+const livekit = origin(process.env.NEXT_PUBLIC_LIVEKIT_URL);
+const livekitHttp = livekit.replace(/^ws/, "http");
+
+// Error reports go to the Sentry host named in the DSN.
+const sentry = origin(process.env.NEXT_PUBLIC_SENTRY_DSN);
+
+// The browser may only talk to this site, Supabase Auth, our API, our relay, LiveKit and Sentry.
 const connect = [
   "'self'",
   origin(process.env.NEXT_PUBLIC_SUPABASE_URL),
   origin(process.env.NEXT_PUBLIC_API_URL),
   // new URL("wss://host").origin keeps the wss scheme.
   origin(process.env.NEXT_PUBLIC_RELAY_URL),
-  dev ? "ws://localhost:*" : "",
+  livekit,
+  livekitHttp,
+  sentry,
+  dev ? "ws://localhost:* http://localhost:7880" : "",
 ]
   .filter(Boolean)
   .join(" ");
@@ -29,6 +39,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
+  "media-src 'self' blob: mediastream:",
   `connect-src ${connect}`,
   "frame-ancestors 'none'",
   "form-action 'self'",
@@ -37,6 +48,8 @@ const csp = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // The container image is built as a self-contained server (see Dockerfile).
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,

@@ -18,3 +18,6 @@ func killTree(cmd *exec.Cmd) {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
+
+// noWindow is only needed on Windows.
+func noWindow(*exec.Cmd) {}

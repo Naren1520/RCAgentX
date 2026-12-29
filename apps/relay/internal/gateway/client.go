@@ -25,6 +25,7 @@ type client struct {
 	send     chan []byte
 	userID   string
 	deviceID string // empty for browsers
+	scope    string // browsers only: if set, the one device this connection may see
 
 	closeOnce sync.Once
 	done      chan struct{}

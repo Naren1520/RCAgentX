@@ -110,6 +110,13 @@ func (m *Manager) SetNotify(n Notify) {
 	m.notify = n
 }
 
+// Running is how many sessions have an agent working right now.
+func (m *Manager) Running() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.running
+}
+
 func (m *Manager) WorkDir() string { return m.workDir }
 func (m *Manager) Mode() string    { return m.mode }
 
