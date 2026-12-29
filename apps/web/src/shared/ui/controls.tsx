@@ -1,3 +1,4 @@
+import { Logo } from "@/shared/ui/logo";
 import Link from "next/link";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
@@ -94,7 +95,7 @@ export function Notice({ tone, children }: { tone: "error" | "info"; children: R
 export function Wordmark({ href = "/" }: { href?: string }) {
   return (
     <Link href={href} className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight">
-      <span aria-hidden className="size-3 bg-signal outline outline-1 outline-ink" />
+      <Logo />
       RCAgentX
     </Link>
   );

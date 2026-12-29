@@ -1,3 +1,4 @@
+import { Logo } from "@/shared/ui/logo";
 import Link from "next/link";
 
 import { legal } from "@/features/legal/site";
@@ -14,7 +15,7 @@ export function BigFooter() {
       <div className="mx-auto grid max-w-6xl gap-12 px-5 pt-16 pb-12 sm:px-8 lg:grid-cols-[1.3fr_2fr]">
         <div>
           <p className="flex items-center gap-2 font-display text-xl font-bold">
-            <span aria-hidden className="size-3 bg-signal" />
+            <Logo className="size-7" />
             {legal.product}
           </p>
           <p className="mt-4 max-w-[38ch] text-line">

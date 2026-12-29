@@ -1,5 +1,6 @@
 "use client";
 
+import { Logo } from "@/shared/ui/logo";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -45,7 +46,7 @@ export function AppHeader({ children }: { children?: ReactNode }) {
     <header className="flex items-stretch justify-between gap-3 bg-ink px-4 text-paper sm:px-6 print:hidden">
       <div className="flex min-w-0 items-stretch gap-3 sm:gap-8">
         <Link href="/app" className="flex items-center gap-2 py-3 font-display text-lg font-bold tracking-tight">
-          <span aria-hidden className="size-3 bg-signal" />
+          <Logo />
           <span className="max-sm:sr-only">RCAgentX</span>
         </Link>
         <nav aria-label="Account" className="flex items-stretch gap-1">
