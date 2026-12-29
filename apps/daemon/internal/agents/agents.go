@@ -75,7 +75,10 @@ func NewRegistry() *Registry {
 	r := &Registry{adapters: map[string]Adapter{}}
 	r.add("claude", &Claude{})
 	r.add("codex", &Codex{})
-	r.add("kiro", &Kiro{})
+	r.add("kiro", NewKiro())
+	for _, a := range acpAgents() {
+		r.add(a.Name, a)
+	}
 	return r
 }
 
@@ -98,12 +101,20 @@ func (r *Registry) Get(name string) (Adapter, bool) {
 	return a, ok
 }
 
-// List describes every known agent and whether it is installed.
+// List describes every known agent and whether it is installed. The agents
+// are looked up side by side: asking each for its version one after another
+// takes far too long once there are many.
 func (r *Registry) List(ctx context.Context) []protocol.Agent {
-	out := make([]protocol.Agent, 0, len(r.order))
-	for _, name := range r.order {
-		out = append(out, r.adapters[name].Info(ctx))
+	out := make([]protocol.Agent, len(r.order))
+	var wg sync.WaitGroup
+	for i, name := range r.order {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = r.adapters[name].Info(ctx)
+		}()
 	}
+	wg.Wait()
 	return out
 }
 
@@ -121,12 +132,15 @@ type detected struct {
 // cached briefly because asking a CLI for its version can take seconds.
 func detect(ctx context.Context, name, label, binary string) protocol.Agent {
 	detectMu.Lock()
-	defer detectMu.Unlock()
-	if d, ok := detectCache[name]; ok && time.Since(d.at) < time.Minute {
+	d, ok := detectCache[name]
+	detectMu.Unlock()
+	if ok && time.Since(d.at) < time.Minute {
 		return d.agent
 	}
 	a := probe(ctx, name, label, binary)
+	detectMu.Lock()
 	detectCache[name] = detected{agent: a, at: time.Now()}
+	detectMu.Unlock()
 	return a
 }
 
@@ -142,7 +156,16 @@ func probe(ctx context.Context, name, label, binary string) protocol.Agent {
 	defer cancel()
 	version := exec.CommandContext(ctx, path, "--version")
 	noWindow(version)
-	if out, err := version.Output(); err == nil {
+	out, err := version.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		// Some tools leave a stand-in on PATH that only says how to install them.
+		said := strings.ToLower(string(out) + string(exit.Stderr))
+		if exit.ExitCode() == 127 || strings.Contains(said, "was not found") || strings.Contains(said, "is not installed") {
+			return protocol.Agent{Name: name, Label: label, Note: "Not installed on this laptop."}
+		}
+	}
+	if err == nil {
 		a.Version = firstLine(string(out))
 	}
 	return a

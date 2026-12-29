@@ -68,7 +68,7 @@
 
   var permissionNotes = {
     "read-only": "Agents can read the project but cannot change anything.",
-    "ask": "Before an agent changes a file or runs a command, it asks you on the website, and waits four minutes for an answer. No answer means no. Works with Claude Code, Codex and Kiro.",
+    "ask": "Before an agent changes a file or runs a command, it asks you on the website, and waits four minutes for an answer. No answer means no.",
     "accept-edits": "Agents can create, edit and delete files in the project folder without asking.",
   };
 
@@ -84,9 +84,17 @@
       list.appendChild(none);
       return;
     }
-    agents.forEach(function (agent) {
+    // Installed agents get a row each; the rest share one line.
+    var missing = agents.filter(function (a) { return !a.available; });
+    if (missing.length === agents.length) {
+      var nothing = document.createElement("li");
+      nothing.className = "none";
+      nothing.textContent = "No coding agent is installed on this laptop yet.";
+      list.appendChild(nothing);
+    }
+    agents.filter(function (a) { return a.available; }).forEach(function (agent) {
       var li = document.createElement("li");
-      li.className = agent.available ? "ready" : "";
+      li.className = "ready";
       var dot = document.createElement("span");
       dot.className = "dot";
       dot.setAttribute("aria-hidden", "true");
@@ -95,10 +103,16 @@
       name.textContent = agent.label;
       var state = document.createElement("span");
       state.className = "state";
-      state.textContent = agent.available ? "ready" + (agent.version ? ", " + agent.version : "") : (agent.note || "not installed").replace(/\.$/, "");
+      state.textContent = "ready" + (agent.version ? ", " + agent.version : "") + (agent.note ? ", " + agent.note.replace(/\.$/, "").toLowerCase() : "");
       li.append(dot, name, state);
       list.appendChild(li);
     });
+    if (missing.length > 0) {
+      var rest = document.createElement("li");
+      rest.className = "none";
+      rest.textContent = "Not installed: " + missing.map(function (a) { return a.label; }).join(", ") + ".";
+      list.appendChild(rest);
+    }
   }
 
   // Every button goes through here: one action at a time, and whatever comes

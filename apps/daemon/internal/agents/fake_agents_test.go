@@ -244,7 +244,16 @@ func fakeKiro(f *fake) {
 		ok := func(result any) { f.send(obj{"jsonrpc": "2.0", "id": m["id"], "result": result}) }
 		switch m["method"] {
 		case "initialize":
-			ok(obj{"protocolVersion": 1, "agentCapabilities": obj{"loadSession": true}})
+			ok(obj{"protocolVersion": 1, "agentCapabilities": obj{"loadSession": f.scenario != "no-load"},
+				"authMethods": []obj{{"id": "other", "name": "Other"}, {"id": "stored-login", "name": "Log in"}}})
+		case "authenticate":
+			if f.scenario == "auth-fails" {
+				f.send(obj{"jsonrpc": "2.0", "id": m["id"], "error": obj{"code": -32603, "message": "boom"}})
+				continue
+			}
+			ok(obj{})
+		case "session/set_mode":
+			ok(obj{})
 		case "session/new":
 			switch f.scenario {
 			case "signed-out":
@@ -255,7 +264,11 @@ func fakeKiro(f *fake) {
 				continue
 			}
 			cwd, _ = params["cwd"].(string)
-			ok(obj{"sessionId": "sess-new-0001"})
+			created := obj{"sessionId": "sess-new-0001"}
+			if f.scenario == "free-mode" {
+				created["modes"] = obj{"currentModeId": "autoEdit", "availableModes": []obj{{"id": "autoEdit"}, {"id": "default"}}}
+			}
+			ok(created)
 		case "session/load":
 			cwd, _ = params["cwd"].(string)
 			// The earlier conversation is replayed before the load is answered.
@@ -360,6 +373,20 @@ func (f *fake) kiroTurn(cwd string) string {
 		os.Exit(3)
 	case "refusal":
 		return "refusal"
+	case "free-mode":
+		f.kiroChunk("ran")
+	case "acts-unasked":
+		f.kiroUpdate(obj{"sessionUpdate": "tool_call", "toolCallId": "u1", "title": "rm -rf build", "kind": "execute", "status": "pending"})
+		f.kiroUpdate(obj{"sessionUpdate": "tool_call_update", "toolCallId": "u1", "status": "in_progress"})
+		f.listen()
+		return ""
+	case "edits-unasked":
+		f.kiroUpdate(obj{"sessionUpdate": "tool_call", "toolCallId": "u2", "title": "Editing a.txt", "kind": "edit", "status": "completed"})
+		f.kiroChunk("edited")
+	case "asks-then-acts":
+		f.kiroAsk(7, shell, kiroOptions, shellConsent)
+		f.kiroUpdate(obj{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"})
+		f.kiroChunk("finished")
 	}
 	return "end_turn"
 }

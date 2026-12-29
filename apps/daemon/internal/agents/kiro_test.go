@@ -16,7 +16,9 @@ func runKiro(t *testing.T, h *harness, req RunRequest) (string, error) {
 	req.Prompt, req.WorkDir = secretPrompt, h.dir
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return (&Kiro{launch: h.launch}).Run(ctx, req, h.emit)
+	k := NewKiro()
+	k.launch = h.launch
+	return k.Run(ctx, req, h.emit)
 }
 
 const (
@@ -247,7 +249,9 @@ func TestKiroStopMidTurnStopsTheProcess(t *testing.T) {
 	asked := make(chan struct{}, 1)
 	done := make(chan error, 1)
 	go func() {
-		_, err := (&Kiro{launch: h.launch}).Run(ctx, RunRequest{Prompt: "go", WorkDir: h.dir, Mode: ModeAsk, Ask: h.never(asked)}, h.emit)
+		k := NewKiro()
+		k.launch = h.launch
+		_, err := k.Run(ctx, RunRequest{Prompt: "go", WorkDir: h.dir, Mode: ModeAsk, Ask: h.never(asked)}, h.emit)
 		done <- err
 	}()
 	select {
@@ -294,7 +298,7 @@ func TestKiroDyingWhileAQuestionWaitsRefuses(t *testing.T) {
 func TestKiroProblemsArePlainSentences(t *testing.T) {
 	for _, scenario := range []string{"signed-out", "signed-out-other-code"} {
 		h := newHarness(t, "kiro", scenario)
-		if _, err := runKiro(t, h, RunRequest{Mode: ModeReadOnly}); err == nil || err.Error() != kiroNotSignedIn {
+		if _, err := runKiro(t, h, RunRequest{Mode: ModeReadOnly}); err == nil || !strings.HasPrefix(err.Error(), NewKiro().notSignedIn()+" Kiro said: ") {
 			t.Fatalf("%s: %v", scenario, err)
 		}
 	}

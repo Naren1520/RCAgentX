@@ -44,6 +44,8 @@ cp .env.example .env
 .venv/Scripts/python main.py dev
 ```
 
+The full run guide, architecture, network, data model and workflows are in [docs](docs/README.md).
+
 Hosting it, releasing the laptop app, and setting up email, error reports and alerts, is in [deploy/README.md](deploy/README.md).
 
 ## License

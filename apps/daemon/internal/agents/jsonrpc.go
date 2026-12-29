@@ -96,14 +96,14 @@ type rpcConn struct {
 
 // startRPC starts binary in dir. ctx is the turn: once it ends the child is
 // killed shortly afterwards whatever else happens. The caller must call close.
-func startRPC(ctx context.Context, binary string, args []string, l *launcher, dir string, version bool) (*rpcConn, error) {
+func startRPC(ctx context.Context, binary string, args []string, l *launcher, dir string, version bool, extraEnv ...string) (*rpcConn, error) {
 	var (
 		path string
 		env  []string
 		err  error
 	)
 	if l != nil {
-		path, env = l.path, l.env
+		path, env = l.path, append([]string{}, l.env...)
 		args = append(append([]string{}, l.args...), args...)
 	} else if path, err = exec.LookPath(binary); err != nil {
 		return nil, fmt.Errorf("%s is not installed on this laptop", binary)
@@ -113,7 +113,7 @@ func startRPC(ctx context.Context, binary string, args []string, l *launcher, di
 	cmd := exec.CommandContext(procCtx, path, args...)
 	noWindow(cmd)
 	cmd.Dir = dir
-	if env != nil {
+	if env = append(env, extraEnv...); len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	stderr := &tailBuffer{n: 4096}

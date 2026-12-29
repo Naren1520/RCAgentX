@@ -115,7 +115,7 @@ export default function Home() {
         </section>
       </main>
 
-      <SiteFooter>Works with Claude Code today. Codex and Kiro support is experimental.</SiteFooter>
+      <SiteFooter>Works with Claude Code today. Codex, Kiro, Gemini CLI, Cursor CLI, GitHub Copilot CLI and others are experimental.</SiteFooter>
     </div>
   );
 }
