@@ -1,0 +1,96 @@
+// Package platform holds the API's plumbing: configuration, the database pool
+// and the HTTP server lifecycle. No business logic lives here.
+package platform
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"rcagentx/packages/common/config"
+)
+
+// Config is everything the API reads from the environment.
+type Config struct {
+	Addr           string
+	DatabaseURL    string
+	SupabaseURL    string
+	JWTSecret      string
+	WebURL         string
+	AllowedOrigins []string
+}
+
+// LoadConfig reads and validates the environment.
+func LoadConfig() (Config, error) {
+	var r config.Reader
+	cfg := Config{
+		Addr:        r.Optional("API_ADDR", ":8080"),
+		DatabaseURL: r.Required("DATABASE_URL"),
+		SupabaseURL: r.Required("SUPABASE_URL"),
+		JWTSecret:   r.Optional("SUPABASE_JWT_SECRET", ""),
+		WebURL:      r.Optional("WEB_URL", "http://localhost:3000"),
+	}
+	cfg.AllowedOrigins = r.List("ALLOWED_ORIGINS", cfg.WebURL)
+	return cfg, r.Err()
+}
+
+// OpenDB connects to Postgres and verifies the connection.
+func OpenDB(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	poolCfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		// pgx includes the URL in parse errors; never log the password.
+		return nil, errors.New("platform: DATABASE_URL is not a valid Postgres connection string")
+	}
+	poolCfg.MaxConns = 20
+	poolCfg.MaxConnIdleTime = 5 * time.Minute
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return nil, fmt.Errorf("platform: create pool: %w", err)
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("platform: database unreachable: %w", err)
+	}
+	return pool, nil
+}
+
+// Serve runs handler until ctx is cancelled, then drains in-flight requests.
+func Serve(ctx context.Context, addr string, handler http.Handler) error {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("listening", "addr", addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}

@@ -1,0 +1,62 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import type { SessionEvent } from "@/shared/protocol";
+
+function Entry({ event }: { event: SessionEvent }) {
+  switch (event.kind) {
+    case "user":
+      return (
+        <li className="ml-auto max-w-[85%] rounded-control bg-ink px-3.5 py-2.5 whitespace-pre-wrap text-paper">{event.text}</li>
+      );
+    case "assistant":
+      return <li className="max-w-[70ch] whitespace-pre-wrap break-words">{event.text}</li>;
+    case "tool":
+      return (
+        <li className="flex gap-2 border-l-2 border-line pl-3 font-mono text-[0.8rem] text-moss">
+          <span className="shrink-0 font-semibold text-ink">{event.tool}</span>
+          <span className="truncate">{event.text}</span>
+        </li>
+      );
+    case "error":
+      return (
+        <li role="alert" className="rounded-control border-l-4 border-rust bg-rust-wash px-3 py-2.5 text-sm whitespace-pre-wrap text-rust">
+          {event.text}
+        </li>
+      );
+    case "result":
+      return (
+        <li className="flex items-center gap-3 text-sm text-moss">
+          <span className="h-px flex-1 bg-line" />
+          {event.text}
+          <span className="h-px flex-1 bg-line" />
+        </li>
+      );
+  }
+}
+
+export function Transcript({ events, working }: { events: SessionEvent[]; working: boolean }) {
+  const end = useRef<HTMLDivElement>(null);
+  const last = events.at(-1)?.seq;
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [last, working]);
+
+  return (
+    <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6" aria-live="polite">
+      <ol className="flex flex-col gap-4">
+        {events.map((event) => (
+          <Entry key={event.seq} event={event} />
+        ))}
+        {working && (
+          <li className="flex items-center gap-2 text-sm text-moss">
+            <span aria-hidden className="size-2.5 animate-pulse bg-signal outline outline-1 outline-ink" />
+            Working…
+          </li>
+        )}
+      </ol>
+      <div ref={end} />
+    </div>
+  );
+}

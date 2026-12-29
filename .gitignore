@@ -1,0 +1,34 @@
+# Secrets and local configuration. Only the *.example templates are committed.
+.env
+.env.*
+!.env.example
+
+# Build output
+/bin/
+*.exe
+*.test
+*.out
+coverage/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Supabase CLI working files
+supabase/.temp/
+supabase/.branches/
+
+# Logs
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local assistant settings
+.claude/

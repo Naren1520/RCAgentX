@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/* Design tokens. Flat colour only: no gradients, shadows, blur or glow. */
+@theme {
+  --color-stone: #eef0eb;
+  --color-paper: #fafbf8;
+  --color-ink: #14261d;
+  --color-moss: #4e6156;
+  --color-line: #cdd3ca;
+  --color-signal: #f4c20d;
+  --color-rust: #a8321c;
+  --color-rust-wash: #f6e4df;
+  --color-signal-wash: #fbf0c4;
+
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "Cascadia Code", monospace;
+
+  --radius-control: 4px;
+}
+
+html {
+  background: var(--color-stone);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-signal);
+  color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
