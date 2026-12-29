@@ -15,6 +15,7 @@ import (
 
 	"rcagentx/apps/api/internal/billing"
 	"rcagentx/apps/api/internal/devices"
+	"rcagentx/apps/api/internal/invoices"
 	"rcagentx/apps/api/internal/pairing"
 	"rcagentx/apps/api/internal/payments"
 	"rcagentx/apps/api/internal/platform"
@@ -88,7 +89,9 @@ func run() error {
 	if !payCfg.Enabled() {
 		slog.Info("payments disabled: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET or RAZORPAY_WEBHOOK_SECRET is not set")
 	}
-	paymentSvc := payments.NewService(payCfg, db, payments.NewClient(payCfg), billingSvc)
+	invoiceSvc := invoices.NewService(db)
+	invoiceHandler := invoices.NewHandler(invoiceSvc)
+	paymentSvc := payments.NewService(payCfg, db, payments.NewClient(payCfg), billingSvc, invoiceSvc)
 	paymentHandler := payments.NewHandler(paymentSvc, httpx.NewLimiter(ctx, 10, 5))
 	go paymentSvc.Sweep(ctx)
 	billingHandler := billing.NewHandler(billingSvc, payCfg.Enabled())
@@ -139,6 +142,7 @@ func run() error {
 			voiceHandler.Routes(r)
 			billingHandler.Routes(r)
 			paymentHandler.Routes(r)
+			invoiceHandler.Routes(r)
 		})
 	})
 

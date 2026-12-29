@@ -544,7 +544,7 @@ export function Workspace() {
                   </p>
                   {deviceOnline && info && usableAgents.length === 0 && (
                     <div className="mt-4 max-w-prose">
-                      <Notice tone="error">No supported coding agent is installed on this laptop. Install Claude Code or Codex, then reload.</Notice>
+                      <Notice tone="error">No supported coding agent is installed on this laptop. Install Claude Code, Codex or the Kiro command-line tool, then reload.</Notice>
                     </div>
                   )}
                   {usableAgents.length > 0 && (

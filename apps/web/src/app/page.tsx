@@ -115,7 +115,7 @@ export default function Home() {
         </section>
       </main>
 
-      <SiteFooter>Works with Claude Code today. Codex support is experimental.</SiteFooter>
+      <SiteFooter>Works with Claude Code today. Codex and Kiro support is experimental.</SiteFooter>
     </div>
   );
 }

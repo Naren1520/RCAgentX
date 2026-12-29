@@ -9,12 +9,18 @@ import (
 	"rcagentx/packages/common/protocol"
 )
 
-// Codex drives the OpenAI Codex CLI through `codex exec --json`.
+// Codex drives the OpenAI Codex CLI. In "read-only" and "accept-edits" it
+// uses `codex exec --json`, which runs a turn without stopping. In "ask" it
+// uses `codex app-server` (see codex_appserver.go), which asks before each
+// action that needs permission.
 //
-// NOTE: written against the documented JSONL event format but not yet run
-// against a real Codex install. Verify the flags and event names before
-// relying on it.
-type Codex struct{}
+// NOTE: both paths are written from the documentation (the JSONL event
+// format of `codex exec`, and the app-server protocol) and have not yet been
+// run against a real Codex install. Verify the flags, method names and event
+// names against one before relying on them.
+type Codex struct {
+	launch *launcher // tests only: the program to start instead of codex
+}
 
 func (c *Codex) Info(ctx context.Context) protocol.Agent {
 	a := detect(ctx, "codex", "Codex", "codex")
@@ -41,6 +47,9 @@ type codexLine struct {
 }
 
 func (c *Codex) Run(ctx context.Context, req RunRequest, emit Emit) (string, error) {
+	if req.Mode == ModeAsk {
+		return c.runAppServer(ctx, req, emit)
+	}
 	sandbox := "read-only"
 	if req.Mode == ModeAcceptEdits {
 		sandbox = "workspace-write"

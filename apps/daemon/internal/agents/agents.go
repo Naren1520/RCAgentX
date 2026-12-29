@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"rcagentx/apps/daemon/internal/approvals"
 	"rcagentx/packages/common/protocol"
 )
 
@@ -24,7 +25,7 @@ const (
 	ModeReadOnly    = "read-only"    // the agent can read and answer, not change anything
 	ModeAcceptEdits = "accept-edits" // the agent may edit files in the work folder
 	// ModeAsk: the agent asks the person, on their phone, before each action
-	// that needs permission. Agents that cannot ask stay read-only.
+	// that needs permission. An action that cannot be asked about is refused.
 	ModeAsk = "ask"
 )
 
@@ -43,8 +44,14 @@ type RunRequest struct {
 	WorkDir  string
 	Mode     string
 	ResumeID string // the agent's own conversation id from an earlier turn
-	// Approval is set in ModeAsk when questions can be put to the person.
+	// Approval is set in ModeAsk when questions can be put to the person. It
+	// is the local endpoint Claude Code sends its questions to.
 	Approval *Approval
+	// Ask is set in ModeAsk. Adapters that talk to their agent directly call
+	// it for each action that needs permission; the session it is about is
+	// already filled in. Nil means nobody can be asked, so the action must be
+	// refused.
+	Ask approvals.Asker
 }
 
 // Emit reports progress while the agent works.
@@ -68,7 +75,7 @@ func NewRegistry() *Registry {
 	r := &Registry{adapters: map[string]Adapter{}}
 	r.add("claude", &Claude{})
 	r.add("codex", &Codex{})
-	r.add("kiro", &unsupported{name: "kiro", label: "Kiro", binary: "kiro-cli"})
+	r.add("kiro", &Kiro{})
 	return r
 }
 
@@ -98,23 +105,6 @@ func (r *Registry) List(ctx context.Context) []protocol.Agent {
 		out = append(out, r.adapters[name].Info(ctx))
 	}
 	return out
-}
-
-// unsupported is an agent we can detect but not drive yet.
-type unsupported struct{ name, label, binary string }
-
-func (u *unsupported) Info(context.Context) protocol.Agent {
-	a := protocol.Agent{Name: u.name, Label: u.label}
-	if _, err := exec.LookPath(u.binary); err == nil {
-		a.Note = "Installed, but remote control is not supported yet."
-	} else {
-		a.Note = "Not installed on this laptop."
-	}
-	return a
-}
-
-func (u *unsupported) Run(context.Context, RunRequest, Emit) (string, error) {
-	return "", fmt.Errorf("%s is not supported yet", u.label)
 }
 
 var (

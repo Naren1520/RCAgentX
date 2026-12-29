@@ -80,6 +80,11 @@ export function Privacy() {
           them. Razorpay receives your email address so it can send receipts. We keep which plan you are on, what you
           pay, when it renews, and Razorpay&apos;s reference for your subscription.
         </p>
+        <p>
+          We issue an invoice for each payment. It shows your email address and any name, address, state and GSTIN you
+          chose to add for invoices. Tax law requires us to keep invoices, so they stay on record for as long as the
+          law requires, even after you delete your account.
+        </p>
       </Section>
 
       <Section title="Voice calls">
@@ -121,6 +126,7 @@ export function Privacy() {
           <li>Account and laptop records: until you delete them or close your account.</li>
           <li>A removed laptop: it loses access at once, and its record is deleted when your account is closed.</li>
           <li>Service logs and error reports: up to 90 days.</li>
+          <li>Invoices: for as long as tax law requires, including after your account is closed.</li>
         </ul>
       </Section>
 

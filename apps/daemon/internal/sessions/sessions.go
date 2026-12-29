@@ -193,10 +193,17 @@ func (m *Manager) ask(ctx context.Context, q approvals.Question) approvals.Answe
 		m.mu.Unlock()
 		return approvals.Answer{Reason: "Too many actions are already waiting for an answer. Ask for fewer at a time."}
 	}
+	summary, full := truncateRunes(q.Summary, 240), truncateRunes(q.Detail, maxDetail)
+	if summary == "" {
+		summary = agents.DescribeInput(q.Input)
+	}
+	if full == "" {
+		full = detail(q.Input)
+	}
 	w := &question{
 		req: protocol.PermissionRequest{
 			ID: uuid.NewString(), SessionID: q.SessionID, Tool: truncateRunes(q.Tool, 80),
-			Summary: agents.DescribeInput(q.Input), Detail: detail(q.Input),
+			Summary: summary, Detail: full,
 			ExpiresAt: time.Now().Add(approvals.AnswerWithin).UTC(),
 		},
 		answer: make(chan bool, 1),
@@ -332,8 +339,16 @@ func (m *Manager) Prompt(req protocol.SessionPrompt) (protocol.Session, error) {
 
 	runReq := agents.RunRequest{Prompt: text, WorkDir: m.workDir, Mode: m.mode, ResumeID: s.ResumeID}
 	release := func() {}
+	if m.mode == agents.ModeAsk {
+		// Agents that are not Claude Code ask through this, about this session.
+		id := s.Meta.ID
+		runReq.Ask = func(ctx context.Context, q approvals.Question) approvals.Answer {
+			q.SessionID = id
+			return m.ask(ctx, q)
+		}
+	}
 	if m.approvals != nil {
-		// If this fails the agent simply cannot ask, and stays read-only.
+		// If this fails Claude Code simply cannot ask, and stays read-only.
 		if ep, done, err := m.approvals.Open(s.Meta.ID); err == nil {
 			runReq.Approval, release = &agents.Approval{URL: ep.URL, Token: ep.Token}, done
 		} else {

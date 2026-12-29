@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"rcagentx/apps/daemon/internal/agents"
+	"rcagentx/apps/daemon/internal/approvals"
 	"rcagentx/packages/common/protocol"
 )
 
@@ -194,6 +195,138 @@ func TestOtherModesNeverOfferApprovals(t *testing.T) {
 		}
 		if err := m.Decide(protocol.PermissionDecision{ID: "x", SessionID: "y", Allow: true}); err == nil {
 			t.Fatalf("%s: an answer was accepted with nothing waiting", mode)
+		}
+		settle(t, m)
+	}
+}
+
+// directAgent behaves like the Codex and Kiro adapters in "ask" mode: it puts
+// its question straight to the Ask it was given, with its own wording.
+type directAgent struct {
+	hadAsk  chan bool
+	allowed chan bool
+}
+
+func (a *directAgent) Info(context.Context) protocol.Agent {
+	return protocol.Agent{Name: "fake", Label: "Fake", Available: true}
+}
+
+func (a *directAgent) Run(ctx context.Context, req agents.RunRequest, _ agents.Emit) (string, error) {
+	a.hadAsk <- req.Ask != nil
+	if req.Ask == nil {
+		return "", nil
+	}
+	answer := req.Ask(ctx, approvals.Question{
+		SessionID: "someone-else", // an adapter cannot ask about another session
+		Tool:      "edit", Summary: "src/a.go", Detail: "Files:\n  update src/a.go\n\n-old\n+new",
+	})
+	a.allowed <- answer.Allow
+	return "", nil
+}
+
+func directManager(t *testing.T, mode string) (*Manager, *directAgent, chan any) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	agent := &directAgent{hadAsk: make(chan bool, 1), allowed: make(chan bool, 1)}
+	dir := t.TempDir()
+	m, err := NewManager(ctx, dir, dir, mode, agents.NewRegistryWith(map[string]agents.Adapter{"fake": agent}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan any, 32)
+	m.SetNotify(func(typ string, payload any) {
+		if typ == protocol.TypePermissionRequest || typ == protocol.TypePermissionResolved {
+			seen <- payload
+		}
+	})
+	return m, agent, seen
+}
+
+// A question asked directly by an adapter waits in the same place, looks the
+// same on the phone and is answered the same way as one from Claude Code.
+func TestAdaptersThatAskDirectlyUseTheSameQuestions(t *testing.T) {
+	for _, tc := range []struct {
+		allow bool
+		out   string
+		line  string
+	}{
+		{true, protocol.OutcomeAllowed, "Allowed edit: src/a.go"},
+		{false, protocol.OutcomeDenied, "Refused edit: src/a.go"},
+	} {
+		m, agent, seen := directManager(t, agents.ModeAsk)
+		meta, err := m.Prompt(protocol.SessionPrompt{Agent: "fake", Text: "tidy up"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !<-agent.hadAsk {
+			t.Fatal("in ask mode the adapter was given nobody to ask")
+		}
+		req := next[protocol.PermissionRequest](t, seen)
+		if req.SessionID != meta.ID || req.Tool != "edit" || req.Summary != "src/a.go" || !strings.Contains(req.Detail, "+new") {
+			t.Fatalf("request: %+v", req)
+		}
+		if left := time.Until(req.ExpiresAt); left <= 0 || left > approvals.AnswerWithin {
+			t.Fatalf("the question expires in %v", left)
+		}
+		hist, _ := m.History(meta.ID)
+		if len(hist.Waiting) != 1 || hist.Waiting[0].ID != req.ID || hist.Session.Waiting != 1 {
+			t.Fatalf("a browser opening the session would not see the question: %+v", hist)
+		}
+		if err := m.Decide(protocol.PermissionDecision{ID: req.ID, SessionID: meta.ID, Allow: tc.allow}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-agent.allowed:
+			if got != tc.allow {
+				t.Fatalf("the adapter was told %v, want %v", got, tc.allow)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the adapter never got an answer")
+		}
+		if res := next[protocol.PermissionResolved](t, seen); res.ID != req.ID || res.Outcome != tc.out {
+			t.Fatalf("resolved: %+v", res)
+		}
+		settle(t, m)
+		hist, _ = m.History(meta.ID)
+		found := false
+		for _, e := range hist.Events {
+			found = found || (e.Kind == protocol.KindApproval && e.Text == tc.line)
+		}
+		if !found || len(hist.Waiting) != 0 || hist.Session.Waiting != 0 {
+			t.Fatalf("transcript does not record %q, or the question is still open: %+v", tc.line, hist)
+		}
+	}
+}
+
+func TestStoppingRefusesAQuestionAskedDirectly(t *testing.T) {
+	m, agent, seen := directManager(t, agents.ModeAsk)
+	meta, err := m.Prompt(protocol.SessionPrompt{Agent: "fake", Text: "tidy up"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-agent.hadAsk
+	req := next[protocol.PermissionRequest](t, seen)
+	if err := m.Stop(meta.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := next[protocol.PermissionResolved](t, seen); res.ID != req.ID || res.Outcome != protocol.OutcomeExpired {
+		t.Fatalf("resolved: %+v", res)
+	}
+	if <-agent.allowed {
+		t.Fatal("a stopped turn's question was answered yes")
+	}
+	settle(t, m)
+}
+
+func TestOtherModesGiveAdaptersNobodyToAsk(t *testing.T) {
+	for _, mode := range []string{agents.ModeReadOnly, agents.ModeAcceptEdits} {
+		m, agent, _ := directManager(t, mode)
+		if _, err := m.Prompt(protocol.SessionPrompt{Agent: "fake", Text: "hello"}); err != nil {
+			t.Fatal(err)
+		}
+		if <-agent.hadAsk {
+			t.Fatalf("%s: the adapter was given a way to ask", mode)
 		}
 		settle(t, m)
 	}

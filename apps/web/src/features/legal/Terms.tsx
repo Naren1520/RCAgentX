@@ -43,6 +43,7 @@ export function Terms() {
       <Section title="Paid plans">
         <ul>
           <li>A paid plan is charged every month, in advance, through Razorpay, until you stop renewing.</li>
+          <li>Prices include any GST that applies. You get an invoice for each payment on the Plan and usage page.</li>
           <li>
             You can stop renewing at any time on the Plan and usage page. You keep the plan until the end of the month
             you have paid for and are not charged again.

@@ -2,7 +2,8 @@
 // their phone, before it does something that needs permission.
 //
 // Claude Code can hand its permission questions to a tool on an MCP server.
-// This package is that server. It listens on this machine only, each agent
+// This package is that server. Agents driven over their own protocol (Codex,
+// Kiro) use the same Question, Answer and Asker types directly. It listens on this machine only, each agent
 // run gets its own random key that stops working when the run ends, and a
 // question is answered "no" unless the person says yes in time.
 package approvals
@@ -43,6 +44,11 @@ type Question struct {
 	SessionID string
 	Tool      string
 	Input     json.RawMessage
+	// Summary and Detail are what the person is shown. Agents whose requests
+	// are not a single JSON input (a diff, a command and its folder) fill
+	// these in; when empty they are worked out from Input.
+	Summary string
+	Detail  string
 }
 
 // Answer is the person's reply.

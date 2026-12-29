@@ -130,7 +130,9 @@ People pay for a plan through Razorpay, monthly, until they stop renewing. To sw
 2. Add a webhook pointing at `https://api.<your domain>/v1/billing/webhook`, type a long random secret, and tick every `subscription.*` event.
 3. Put the key id, key secret and webhook secret in `deploy/.env` as `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`, then restart the API. With any of them empty, paying stays switched off.
 
-Prices come from the plans in the admin app. Changing a price applies to new subscribers; people already paying keep their price. When an administrator removes or replaces a paid subscription, the API tells Razorpay to stop charging within a minute. Refunds are made in the Razorpay dashboard. Try everything with test keys first: Razorpay's test cards work, and "Charge this now" in its dashboard plays a renewal or a failed payment.
+Prices come from the plans in the admin app. Changing a price applies to new subscribers; people already paying keep their price. When an administrator removes or replaces a paid subscription, the API tells Razorpay to stop charging within a minute. Refunds are made in the Razorpay dashboard.
+
+Every payment gets an invoice, numbered in order within each financial year, which the person can print from their Plan and usage page. Before taking live payments, fill in "Invoices and tax" in the admin app's settings: business name, address, GSTIN, state, GST rate and service code. Plan prices include GST. With no GSTIN set, people get plain receipts with no tax lines. Invoices cannot be edited once issued, so check these details with your accountant first. Try everything with test keys first: Razorpay's test cards work, and "Charge this now" in its dashboard plays a renewal or a failed payment.
 
 Voice minutes are counted from when a call starts until it ends. So that a call whose browser tab was simply closed stops counting, add a webhook in the LiveKit project settings pointing at `https://api.<your domain>/v1/voice/webhook`, signed with the same API key as `LIVEKIT_API_KEY`. Without it such a call counts up to its full allowed length.
 

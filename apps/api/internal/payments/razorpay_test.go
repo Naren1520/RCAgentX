@@ -81,6 +81,8 @@ func (s *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"plan_TEST123"}`))
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/subscriptions":
 		_, _ = w.Write([]byte(`{"id":"sub_TEST123456","status":"created","notes":{"user_id":"u1","plan_id":"pro"}}`))
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/payments/"):
+		_, _ = w.Write([]byte(`{"id":"pay_TEST123456","amount":49900,"currency":"INR","status":"captured","captured":"1","created_at":1798563547,"notes":[]}`))
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/subscriptions/"):
 		_, _ = w.Write([]byte(`{"id":"sub_TEST123456","status":"` + s.status + `","notes":[]}`))
 	case strings.HasSuffix(r.URL.Path, "/cancel"):
@@ -152,5 +154,15 @@ func TestWrongKeysAreAnErrorWithoutTheSecret(t *testing.T) {
 	_, err := c.GetSubscription(context.Background(), "sub_TEST123456")
 	if err == nil || strings.Contains(err.Error(), "not-the-secret-value") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestPaymentIsReadTolerantly(t *testing.T) {
+	p, err := newClient(t, &standIn{}).GetPayment(context.Background(), "pay_TEST123456")
+	if err != nil || !p.Captured() || p.Amount != 49900 || p.Currency != "INR" || p.CreatedAt == 0 {
+		t.Fatalf("GetPayment = %+v, %v", p, err)
+	}
+	if (Payment{Status: "failed"}).Captured() || (Payment{Status: "authorized"}).Captured() {
+		t.Error("a payment that was not captured counts as paid")
 	}
 }

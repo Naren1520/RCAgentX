@@ -73,6 +73,7 @@ type Gateway interface {
 	CreatePlan(ctx context.Context, name, description string, amountMinor int, currency string) (string, error)
 	CreateSubscription(ctx context.Context, planID string, notes map[string]string) (Subscription, error)
 	GetSubscription(ctx context.Context, id string) (Subscription, error)
+	GetPayment(ctx context.Context, id string) (Payment, error)
 	// CancelSubscription stops a subscription now, or at the end of the paid
 	// period. Cancelling one that has already ended is not an error.
 	CancelSubscription(ctx context.Context, id string, atPeriodEnd bool) error
@@ -182,6 +183,24 @@ func (c *Client) CreateSubscription(ctx context.Context, planID string, notes ma
 func (c *Client) GetSubscription(ctx context.Context, id string) (Subscription, error) {
 	var out Subscription
 	err := c.do(ctx, http.MethodGet, "/v1/subscriptions/"+url.PathEscape(id), nil, &out)
+	return out, err
+}
+
+// Payment is one charge at Razorpay.
+type Payment struct {
+	ID        string `json:"id"`
+	Amount    int    `json:"amount"` // in the currency's smallest unit
+	Currency  string `json:"currency"`
+	Status    string `json:"status"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// Captured reports whether the money was actually taken.
+func (p Payment) Captured() bool { return p.Status == "captured" }
+
+func (c *Client) GetPayment(ctx context.Context, id string) (Payment, error) {
+	var out Payment
+	err := c.do(ctx, http.MethodGet, "/v1/payments/"+url.PathEscape(id), nil, &out)
 	return out, err
 }
 

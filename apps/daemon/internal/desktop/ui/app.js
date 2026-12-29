@@ -68,7 +68,7 @@
 
   var permissionNotes = {
     "read-only": "Agents can read the project but cannot change anything.",
-    "ask": "Before an agent changes a file or runs a command, it asks you on the website, and waits four minutes for an answer. No answer means no. Works with Claude Code; other agents stay read only.",
+    "ask": "Before an agent changes a file or runs a command, it asks you on the website, and waits four minutes for an answer. No answer means no. Works with Claude Code, Codex and Kiro.",
     "accept-edits": "Agents can create, edit and delete files in the project folder without asking.",
   };
 

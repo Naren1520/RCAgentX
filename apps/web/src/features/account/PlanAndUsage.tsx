@@ -8,6 +8,8 @@ import { supabase } from "@/shared/supabase/client";
 import { Button, Notice, Wordmark } from "@/shared/ui/controls";
 import { confirmPayment, getAccount, startCheckout, stopRenewing, type Account, type Plan } from "./api";
 import { pay } from "./razorpay";
+import { BillingDetails } from "@/features/invoices/BillingDetails";
+import { InvoiceList } from "@/features/invoices/InvoiceList";
 import { minutesUsed, percent, price } from "./format";
 
 const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
@@ -314,6 +316,10 @@ export function PlanAndUsage() {
                 )}
               </section>
             )}
+
+            {/* A new invoice appears when the paid period changes. */}
+            <InvoiceList refreshKey={paid?.period_end} />
+            {(account.payments_enabled || paid) && <BillingDetails />}
           </>
         )}
       </main>

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rcagentx/apps/api/internal/billing"
+	"rcagentx/apps/api/internal/invoices"
 	"rcagentx/packages/common/apperr"
 )
 
@@ -22,15 +24,46 @@ type Plans interface {
 	PlanForSale(ctx context.Context, id string) (billing.Plan, error)
 }
 
-type Service struct {
-	cfg   Config
-	db    *pgxpool.Pool
-	rz    Gateway
-	plans Plans
+// Invoicer issues the invoice for a payment. Issuing twice for the same
+// payment must be harmless.
+type Invoicer interface {
+	Issue(ctx context.Context, c invoices.Charge) error
 }
 
-func NewService(cfg Config, db *pgxpool.Pool, rz Gateway, plans Plans) *Service {
-	return &Service{cfg: cfg, db: db, rz: rz, plans: plans}
+type Service struct {
+	cfg      Config
+	db       *pgxpool.Pool
+	rz       Gateway
+	plans    Plans
+	invoices Invoicer
+}
+
+func NewService(cfg Config, db *pgxpool.Pool, rz Gateway, plans Plans, inv Invoicer) *Service {
+	return &Service{cfg: cfg, db: db, rz: rz, plans: plans, invoices: inv}
+}
+
+// bill issues the invoice for a payment on a subscription. The amount and
+// date are read from Razorpay, never taken from the browser.
+func (s *Service) bill(ctx context.Context, sub Subscription, payment string) error {
+	userID := sub.notes()["user_id"]
+	if !paymentID.MatchString(payment) || uuid.Validate(userID) != nil {
+		return nil
+	}
+	p, err := s.rz.GetPayment(ctx, payment)
+	if err != nil {
+		return err
+	}
+	if !p.Captured() {
+		return nil // nothing was paid, so there is nothing to invoice
+	}
+	c := invoices.Charge{
+		UserID: userID, PaymentID: p.ID, ProviderRef: sub.ID, PlanID: sub.notes()["plan_id"],
+		AmountMinor: p.Amount, Currency: strings.ToUpper(p.Currency), PaidAt: time.Unix(p.CreatedAt, 0),
+	}
+	if sub.CurrentStart > 0 && sub.CurrentEnd > sub.CurrentStart {
+		c.PeriodStart, c.PeriodEnd = time.Unix(sub.CurrentStart, 0), time.Unix(sub.CurrentEnd, 0)
+	}
+	return s.invoices.Issue(ctx, c)
 }
 
 func (s *Service) Enabled() bool { return s.cfg.Enabled() }
@@ -193,6 +226,11 @@ func (s *Service) confirm(ctx context.Context, userID, payment, subscription, si
 	if err != nil {
 		return false, apperr.Internal(err)
 	}
+	// The signature ties this payment to this subscription. If the invoice
+	// cannot be made right now, Razorpay's event makes it shortly.
+	if err := s.bill(ctx, sub, payment); err != nil {
+		slog.Error("payments: issue invoice at checkout", "err", err)
+	}
 	return active, nil
 }
 
@@ -246,6 +284,12 @@ func (s *Service) Event(ctx context.Context, eventID string, body []byte, signat
 					ID string `json:"id"`
 				} `json:"entity"`
 			} `json:"subscription"`
+			// Present when the event is about a charge.
+			Payment struct {
+				Entity struct {
+					ID string `json:"id"`
+				} `json:"entity"`
+			} `json:"payment"`
 		} `json:"payload"`
 	}
 	if err := json.Unmarshal(body, &event); err != nil {
@@ -278,6 +322,14 @@ func (s *Service) Event(ctx context.Context, eventID string, body []byte, signat
 	}
 	if err := s.sync(ctx, sub, event.Event); err != nil {
 		return err
+	}
+	// The event is signed, so the payment it names is one on this
+	// subscription. A failure here makes Razorpay send the event again.
+	if pay := event.Payload.Payment.Entity.ID; pay != "" {
+		if err := s.bill(ctx, sub, pay); err != nil {
+			slog.Error("payments: issue invoice", "event", event.Event, "err", err)
+			return errProvider.Wrap(err)
+		}
 	}
 	var user *string
 	if id := sub.notes()["user_id"]; uuid.Validate(id) == nil {

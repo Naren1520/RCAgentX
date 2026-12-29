@@ -167,7 +167,7 @@ func cmdRun(ctx context.Context, args []string) error {
 	case agents.ModeAcceptEdits:
 		fmt.Println("  Access:  agents may edit files in this folder")
 	case agents.ModeAsk:
-		fmt.Println("  Access:  agents ask on your phone before each change (Claude Code; other agents stay read-only)")
+		fmt.Println("  Access:  agents ask on your phone before each change; no answer in four minutes means no")
 	default:
 		fmt.Println("  Access:  read-only (add --allow-edits to let agents change files)")
 	}
