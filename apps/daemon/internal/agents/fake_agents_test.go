@@ -376,9 +376,10 @@ func (f *fake) kiroTurn(cwd string) string {
 	case "free-mode":
 		f.kiroChunk("ran")
 	case "acts-unasked":
+		// Listen first: the process is killed as soon as the second update is read.
+		f.listen()
 		f.kiroUpdate(obj{"sessionUpdate": "tool_call", "toolCallId": "u1", "title": "rm -rf build", "kind": "execute", "status": "pending"})
 		f.kiroUpdate(obj{"sessionUpdate": "tool_call_update", "toolCallId": "u1", "status": "in_progress"})
-		f.listen()
 		return ""
 	case "edits-unasked":
 		f.kiroUpdate(obj{"sessionUpdate": "tool_call", "toolCallId": "u2", "title": "Editing a.txt", "kind": "edit", "status": "completed"})
