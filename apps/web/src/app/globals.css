@@ -239,6 +239,14 @@ h3 {
     rotate: 160deg;
   }
 }
+@keyframes sx-pan {
+  from {
+    translate: var(--sx-from, 0) 0;
+  }
+  to {
+    translate: var(--sx-to, -30vw) 0;
+  }
+}
 @keyframes sx-sink {
   to {
     translate: 0 var(--sx-distance, 6rem);
@@ -273,6 +281,12 @@ h3 {
       --sx-start: cover 0%;
       --sx-end: cover 100%;
       animation-name: sx-spin;
+    }
+    /* Slides sideways the whole time it is on screen. */
+    .sx-pan {
+      --sx-start: cover 0%;
+      --sx-end: cover 100%;
+      animation-name: sx-pan;
     }
     /* Falls behind the page as the top of it scrolls away. */
     .sx-sink {
