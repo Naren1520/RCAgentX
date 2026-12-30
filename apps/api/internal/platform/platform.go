@@ -60,6 +60,10 @@ type Config struct {
 
 	// MetricsAddr is a private address for Prometheus to scrape; empty turns it off.
 	MetricsAddr string
+
+	// RedisURL is optional: with it the cache is shared by every instance of
+	// the API; without it each instance keeps its own in memory.
+	RedisURL string
 }
 
 // LoadConfig reads and validates the environment.
@@ -77,6 +81,7 @@ func LoadConfig() (Config, error) {
 		LiveKitSecret:    r.Optional("LIVEKIT_API_SECRET", ""),
 		VoiceGrantSecret: r.Optional("VOICE_GRANT_SECRET", ""),
 		MetricsAddr:      r.Optional("API_METRICS_ADDR", ""),
+		RedisURL:         r.Optional("REDIS_URL", ""),
 
 		RazorpayKeyID:         r.Optional("RAZORPAY_KEY_ID", ""),
 		RazorpayKeySecret:     r.Optional("RAZORPAY_KEY_SECRET", ""),

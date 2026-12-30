@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { claimPairingCode, lookupPairingCode, platformName, type Device } from "@/features/devices/api";
 import { messageOf } from "@/shared/api";
+import { actionKeys, mayHaveHappened } from "@/shared/idempotency";
 import { Button, LinkButton, Notice } from "@/shared/ui/controls";
 
 const ALLOWED = /[^ABCDEFGHJKMNPQRSTUVWXYZ23456789]/g;
@@ -31,6 +32,8 @@ export function PairForm() {
   const [problem, setProblem] = useState<string>();
   const [found, setFound] = useState<Laptop>();
   const [paired, setPaired] = useState<Laptop>();
+  // Connecting the same code again after a lost answer repeats the request, not the pairing.
+  const [claimKeys] = useState(actionKeys);
 
   async function find(value: string) {
     if (value.length !== 8) {
@@ -65,11 +68,15 @@ export function PairForm() {
     if (!found) return;
     setBusy(true);
     setProblem(undefined);
+    const key = claimKeys.for(code);
     try {
-      const result = await claimPairingCode(code);
+      const result = await claimPairingCode(code, key);
+      claimKeys.settle(key);
       setPaired({ name: result.device_name, platform: result.platform });
     } catch (error) {
-      setFound(undefined);
+      claimKeys.settle(key, error);
+      // No clear answer: stay on this step, so trying again repeats the same request.
+      if (!mayHaveHappened(error)) setFound(undefined);
       setProblem(messageOf(error));
     } finally {
       setBusy(false);

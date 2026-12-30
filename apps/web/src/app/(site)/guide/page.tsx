@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Guide } from "@/features/guide/Guide";
+import { PageTransition } from "@/shared/ui/PageTransition";
 
 export const metadata: Metadata = {
   title: "Getting started guide",
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Guide />;
+  return (
+    <PageTransition>
+      <Guide />
+    </PageTransition>
+  );
 }

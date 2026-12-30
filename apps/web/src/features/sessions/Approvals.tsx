@@ -1,20 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import type { PermissionRequest } from "@/shared/protocol";
 import { Button } from "@/shared/ui/controls";
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-function Request({ request, onAnswer }: { request: PermissionRequest; onAnswer: (allow: boolean) => Promise<void> }) {
-  const [sent, setSent] = useState(false);
-
-  async function answer(allow: boolean) {
-    setSent(true);
-    await onAnswer(allow);
-    setSent(false); // still here only if the answer did not get through
-  }
-
+function Request({ request, onAnswer }: { request: PermissionRequest; onAnswer: (allow: boolean) => void }) {
   return (
     <li className="rounded-control border border-ink bg-signal-wash p-3.5">
       <p className="font-semibold">The agent wants to use {request.tool}</p>
@@ -28,10 +19,8 @@ function Request({ request, onAnswer }: { request: PermissionRequest; onAnswer: 
         </details>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button onClick={() => void answer(true)} disabled={sent}>
-          Allow
-        </Button>
-        <Button variant="quiet" onClick={() => void answer(false)} disabled={sent}>
+        <Button onClick={() => onAnswer(true)}>Allow</Button>
+        <Button variant="quiet" onClick={() => onAnswer(false)}>
           Do not allow
         </Button>
         <span className="text-sm text-moss">No answer by {clock.format(new Date(request.expires_at))} means no.</span>
@@ -40,13 +29,17 @@ function Request({ request, onAnswer }: { request: PermissionRequest; onAnswer: 
   );
 }
 
-/** Actions an agent is waiting for an answer on. */
+/**
+ * Actions an agent is waiting for an answer on. A request leaves this list as
+ * soon as it is answered, and is put back by the owner of the list if the
+ * answer did not get through, so each one shown can always be answered.
+ */
 export function Approvals({
   requests,
   onAnswer,
 }: {
   requests: PermissionRequest[];
-  onAnswer: (request: PermissionRequest, allow: boolean) => Promise<void>;
+  onAnswer: (request: PermissionRequest, allow: boolean) => void;
 }) {
   if (requests.length === 0) return null;
   return (

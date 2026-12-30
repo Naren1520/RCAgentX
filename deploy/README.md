@@ -145,3 +145,23 @@ The metrics ports must not be reachable from the internet.
 ## Legal pages
 
 `/privacy` and `/terms` are built from `apps/web/src/features/legal`. The operator name, contact email and governing law are in `site.ts`. Have a lawyer review both pages before launch, and update the list of companies in the privacy policy whenever a provider changes.
+
+## Automatic rollback
+
+`.github/workflows/verify-deploy.yml` runs after every push to `main`. It waits for Render to put the new version live, then checks that the API, the relay and the website answer properly. If they do not, it puts the previous version back on Render and Netlify and fails, so you get GitHub's failure email.
+
+It is skipped until the `SMOKE_API_URL` repository variable is set. Add these under Settings, Secrets and variables, Actions:
+
+| Kind | Name | Value |
+|---|---|---|
+| Variable | `SMOKE_API_URL` | The API's address, without a trailing slash |
+| Variable | `SMOKE_RELAY_URL` | The relay's `https://` address |
+| Variable | `SMOKE_WEB_URL` | The website's address |
+| Variable | `RENDER_API_SERVICE_ID`, `RENDER_RELAY_SERVICE_ID` | Each service's id, the `srv-...` part of its Render dashboard address |
+| Variable | `NETLIFY_SITE_ID` | Site configuration, Site details, Site ID |
+| Secret | `RENDER_API_KEY` | Render, Account settings, API keys |
+| Secret | `NETLIFY_AUTH_TOKEN` | Netlify, User settings, Applications, Personal access tokens |
+
+Without the Render or Netlify values it still checks and reports, but cannot roll back. After a rollback Render may switch automatic deploys off for that service: turn them back on in its settings once the fix is merged.
+
+Apply new files in `supabase/migrations` before the code that needs them goes live. The Supabase workflow does this on a push to `main` when it is set up; otherwise run the new file in the Supabase SQL editor first.

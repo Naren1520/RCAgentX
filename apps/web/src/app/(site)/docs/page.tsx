@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Docs } from "@/features/docs/Docs";
+import { PageTransition } from "@/shared/ui/PageTransition";
 
 export const metadata: Metadata = {
   title: "Documentation",
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Docs />;
+  return (
+    <PageTransition>
+      <Docs />
+    </PageTransition>
+  );
 }

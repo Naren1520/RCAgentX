@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rcagentx/packages/common/apperr"
+	"rcagentx/packages/common/page"
 	"rcagentx/packages/common/secret"
 )
 
@@ -59,11 +60,25 @@ func scanDevice(row pgx.Row) (Device, error) {
 	return d, err
 }
 
-func (s *Store) ListByUser(ctx context.Context, userID string) ([]Device, error) {
-	rows, err := s.db.Query(ctx,
-		`select `+deviceColumns+` from public.devices
-		  where user_id = $1::uuid and revoked_at is null
-		  order by created_at`, userID)
+// ListByUser returns up to limit devices after the cursor, oldest first. It
+// fetches one extra row so the caller can tell whether there are more.
+func (s *Store) ListByUser(ctx context.Context, userID string, req page.Request) ([]Device, error) {
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if req.After.IsZero() {
+		rows, err = s.db.Query(ctx,
+			`select `+deviceColumns+` from public.devices
+			  where user_id = $1::uuid and revoked_at is null
+			  order by created_at, id limit $2`, userID, req.Limit+1)
+	} else {
+		rows, err = s.db.Query(ctx,
+			`select `+deviceColumns+` from public.devices
+			  where user_id = $1::uuid and revoked_at is null
+			    and (created_at, id) > ($3, $4::uuid)
+			  order by created_at, id limit $2`, userID, req.Limit+1, req.After.At, req.After.ID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -126,12 +141,15 @@ type Service struct {
 
 func NewService(store *Store) *Service { return &Service{store: store} }
 
-func (s *Service) List(ctx context.Context, userID string) ([]Device, error) {
-	out, err := s.store.ListByUser(ctx, userID)
+// List returns one page of the person's devices and the cursor for the next
+// page, or nil when this is the last.
+func (s *Service) List(ctx context.Context, userID string, req page.Request) ([]Device, *string, error) {
+	out, err := s.store.ListByUser(ctx, userID, req)
 	if err != nil {
-		return nil, apperr.Internal(err)
+		return nil, nil, apperr.Internal(err)
 	}
-	return out, nil
+	out, next := page.Cut(out, req.Limit, func(d Device) page.Cursor { return page.Cursor{At: d.CreatedAt, ID: d.ID} })
+	return out, next, nil
 }
 
 func (s *Service) Rename(ctx context.Context, userID, id, name string) (Device, error) {

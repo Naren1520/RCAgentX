@@ -15,6 +15,9 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"rcagentx/packages/common/breaker"
+	"rcagentx/packages/common/observe"
 )
 
 // Config holds the Razorpay keys. They come from the environment only.
@@ -81,15 +84,43 @@ type Gateway interface {
 
 // Client talks to Razorpay's API.
 type Client struct {
-	cfg  Config
-	http *http.Client
+	cfg     Config
+	http    *http.Client
+	breaker *breaker.Breaker
 }
 
 func NewClient(cfg Config) *Client {
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = "https://api.razorpay.com"
 	}
-	return &Client{cfg: cfg, http: &http.Client{Timeout: 15 * time.Second}}
+	return &Client{
+		cfg:  cfg,
+		http: &http.Client{Timeout: 15 * time.Second, Transport: observe.TracedTransport(nil)},
+		// Razorpay refusing a request (a 4xx) is an answer, not an outage.
+		breaker: breaker.New("razorpay", breaker.Options{Threshold: 5, Cooldown: 30 * time.Second, IsFailure: outage, OnChange: observe.BreakerChanged}),
+	}
+}
+
+// outage reports whether err means Razorpay itself is unhealthy.
+func outage(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	var refused *apiError
+	if errors.As(err, &refused) {
+		return refused.Status >= 500 || refused.Status == http.StatusTooManyRequests
+	}
+	return true
+}
+
+// do makes one call unless Razorpay has been failing, in which case it fails
+// at once instead of making the person wait for another timeout.
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	err := c.breaker.Do(ctx, func(ctx context.Context) error { return c.call(ctx, method, path, body, out) })
+	if errors.Is(err, breaker.ErrOpen) {
+		return fmt.Errorf("reach razorpay: %w", err)
+	}
+	return err
 }
 
 // apiError is Razorpay refusing a request. Its text is for our logs, never
@@ -104,7 +135,7 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("razorpay answered %d %s: %s", e.Status, e.Code, e.Description)
 }
 
-func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+func (c *Client) call(ctx context.Context, method, path string, body, out any) error {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)

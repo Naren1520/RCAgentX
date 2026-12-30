@@ -7,6 +7,7 @@ import (
 
 	"rcagentx/packages/common/authn"
 	"rcagentx/packages/common/httpx"
+	"rcagentx/packages/common/page"
 )
 
 type Handler struct {
@@ -27,11 +28,15 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	invoices, err := h.svc.List(r.Context(), user.ID.String())
+	req, err := page.Parse(r, 20, 100)
 	if err != nil {
 		return err
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"invoices": invoices})
+	invoices, next, err := h.svc.List(r.Context(), user.ID.String(), req)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"invoices": invoices, "next_cursor": next})
 	return nil
 }
 

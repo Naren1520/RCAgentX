@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"rcagentx/packages/common/breaker"
+	"rcagentx/packages/common/observe"
 )
 
 const (
@@ -55,7 +58,7 @@ func NewCompat(name, baseURL, apiKey, model string) *Compat {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		model:   model,
-		http:    &http.Client{Timeout: replyTimeout},
+		http:    &http.Client{Timeout: replyTimeout, Transport: observe.TracedTransport(nil)},
 	}
 }
 
@@ -149,6 +152,16 @@ func stripFence(s string) string {
 type Provider struct {
 	Name      string
 	Assistant Assistant
+	// Breaker, when set, stops asking this provider for a while after it
+	// has failed several times in a row.
+	Breaker *breaker.Breaker
+}
+
+// NewProvider wraps an assistant with a breaker: after three failures in a
+// row it is skipped for a minute, then tried again.
+func NewProvider(name string, a Assistant) Provider {
+	return Provider{Name: name, Assistant: a, Breaker: breaker.New("support-"+name,
+		breaker.Options{Threshold: 3, Cooldown: time.Minute, OnChange: observe.BreakerChanged})}
 }
 
 // Chain asks each provider in turn and returns the first answer. A provider
@@ -160,7 +173,23 @@ func (c Chain) Reply(ctx context.Context, turns []Turn) (Answer, error) {
 	var last error = errors.New("support: no provider is set up")
 	for i, p := range c {
 		start := time.Now()
-		answer, err := p.Assistant.Reply(ctx, turns)
+		var answer Answer
+		call := func(ctx context.Context) (err error) {
+			answer, err = p.Assistant.Reply(ctx, turns)
+			return err
+		}
+		var err error
+		if p.Breaker != nil {
+			err = p.Breaker.Do(ctx, call)
+		} else {
+			err = call(ctx)
+		}
+		if errors.Is(err, breaker.ErrOpen) {
+			// Failing for a while now: go straight to the next provider
+			// instead of making the visitor wait for another timeout.
+			last = err
+			continue
+		}
 		if err == nil {
 			if i > 0 {
 				slog.Info("support: answered by a fallback provider", "provider", p.Name)

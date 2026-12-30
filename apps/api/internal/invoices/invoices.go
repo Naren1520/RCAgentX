@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rcagentx/packages/common/apperr"
+	"rcagentx/packages/common/page"
 )
 
 // Party is the seller or the buyer as printed on an invoice.
@@ -245,25 +246,39 @@ func scanInvoice(row pgx.Row) (Invoice, error) {
 }
 
 // List returns the person's invoices, newest first.
-func (s *Service) List(ctx context.Context, userID string) ([]Invoice, error) {
-	rows, err := s.db.Query(ctx,
-		`select `+invoiceColumns+` from public.invoices where user_id = $1::uuid order by issued_at desc limit 120`, userID)
+func (s *Service) List(ctx context.Context, userID string, req page.Request) ([]Invoice, *string, error) {
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	// One row more than asked for shows whether another page follows.
+	if req.After.IsZero() {
+		rows, err = s.db.Query(ctx,
+			`select `+invoiceColumns+` from public.invoices where user_id = $1::uuid
+			  order by issued_at desc, id desc limit $2`, userID, req.Limit+1)
+	} else {
+		rows, err = s.db.Query(ctx,
+			`select `+invoiceColumns+` from public.invoices where user_id = $1::uuid
+			    and (issued_at, id) < ($3, $4::uuid)
+			  order by issued_at desc, id desc limit $2`, userID, req.Limit+1, req.After.At, req.After.ID)
+	}
 	if err != nil {
-		return nil, apperr.Internal(err)
+		return nil, nil, apperr.Internal(err)
 	}
 	defer rows.Close()
 	out := []Invoice{}
 	for rows.Next() {
 		inv, err := scanInvoice(rows)
 		if err != nil {
-			return nil, apperr.Internal(err)
+			return nil, nil, apperr.Internal(err)
 		}
 		out = append(out, inv)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, apperr.Internal(err)
+		return nil, nil, apperr.Internal(err)
 	}
-	return out, nil
+	out, next := page.Cut(out, req.Limit, func(inv Invoice) page.Cursor { return page.Cursor{At: inv.IssuedAt, ID: inv.ID} })
+	return out, next, nil
 }
 
 // Get returns one of the person's own invoices. Someone else's invoice is

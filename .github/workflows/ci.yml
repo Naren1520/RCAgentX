@@ -31,6 +31,39 @@ jobs:
             GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null ./apps/daemon/...
           done
 
+  integration:
+    name: Tests against a real Postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # A throwaway database that exists only for this job.
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rcagentx_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: postgres
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/rcagentx_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Apply the migrations
+        run: |
+          # Supabase's roles and auth.users, which a plain Postgres lacks.
+          psql -h localhost -U postgres -d rcagentx_test -v ON_ERROR_STOP=1 -q -f supabase/tests/stub_auth.sql
+          for file in supabase/migrations/*.sql; do
+            echo "applying $file"
+            psql -h localhost -U postgres -d rcagentx_test -v ON_ERROR_STOP=1 -q -f "$file"
+          done
+      # -p 1: the packages share one database, so run them one at a time.
+      - run: go test -race -count=1 -p 1 -run Integration ./apps/... ./packages/...
+
   web:
     name: Website
     runs-on: ubuntu-latest

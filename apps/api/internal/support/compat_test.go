@@ -112,7 +112,7 @@ func TestChainFallsBackOnlyWhenAProviderFails(t *testing.T) {
 	down := &fixed{err: errors.New("out of quota")}
 	up := &fixed{answer: Answer{Text: "From the second."}}
 	spare := &fixed{answer: Answer{Text: "From the third."}}
-	chain := Chain{{"a", down}, {"b", up}, {"c", spare}}
+	chain := Chain{{Name: "a", Assistant: down}, {Name: "b", Assistant: up}, {Name: "c", Assistant: spare}}
 
 	got, err := chain.Reply(context.Background(), oneQuestion)
 	if err != nil || got.Text != "From the second." {
@@ -124,16 +124,33 @@ func TestChainFallsBackOnlyWhenAProviderFails(t *testing.T) {
 
 	healthy := &fixed{answer: Answer{Text: "From the first."}}
 	unused := &fixed{answer: Answer{Text: "x"}}
-	if got, _ := (Chain{{"a", healthy}, {"b", unused}}).Reply(context.Background(), oneQuestion); got.Text != "From the first." || unused.calls != 0 {
+	if got, _ := (Chain{{Name: "a", Assistant: healthy}, {Name: "b", Assistant: unused}}).Reply(context.Background(), oneQuestion); got.Text != "From the first." || unused.calls != 0 {
 		t.Errorf("a healthy first provider was not the only one asked: %+v, %d", got, unused.calls)
 	}
 }
 
 func TestChainReportsFailureWhenEveryProviderFails(t *testing.T) {
-	if _, err := (Chain{{"a", &fixed{err: errors.New("x")}}, {"b", &fixed{err: errors.New("y")}}}).Reply(context.Background(), oneQuestion); err == nil {
+	if _, err := (Chain{{Name: "a", Assistant: &fixed{err: errors.New("x")}}, {Name: "b", Assistant: &fixed{err: errors.New("y")}}}).Reply(context.Background(), oneQuestion); err == nil {
 		t.Error("want an error when every provider fails")
 	}
 	if _, err := (Chain{}).Reply(context.Background(), oneQuestion); err == nil {
 		t.Error("want an error from an empty chain")
+	}
+}
+
+func TestChainSkipsAProviderThatKeepsFailing(t *testing.T) {
+	down := &fixed{err: errors.New("503")}
+	up := &fixed{answer: Answer{Text: "From the second."}}
+	chain := Chain{NewProvider("a", down), NewProvider("b", up)}
+
+	// Three failures in a row open the first provider's circuit.
+	for i := 0; i < 5; i++ {
+		got, err := chain.Reply(context.Background(), oneQuestion)
+		if err != nil || got.Text != "From the second." {
+			t.Fatalf("ask %d: got %+v, %v", i, got, err)
+		}
+	}
+	if down.calls != 3 || up.calls != 5 {
+		t.Errorf("calls = %d, %d; want the failing provider asked 3 times and then left alone, the healthy one 5 times", down.calls, up.calls)
 	}
 }

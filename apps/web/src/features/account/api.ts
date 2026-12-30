@@ -36,8 +36,9 @@ export type Checkout = {
 
 export type PaymentProof = { razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string };
 
-export function startCheckout(planId: string): Promise<Checkout> {
-  return api<Checkout>("/v1/billing/checkout", { method: "POST", body: { plan_id: planId } });
+/** Starts a subscription to pay for. `idempotencyKey` stops a repeated request from starting a second one. */
+export function startCheckout(planId: string, idempotencyKey?: string): Promise<Checkout> {
+  return api<Checkout>("/v1/billing/checkout", { method: "POST", body: { plan_id: planId }, idempotencyKey });
 }
 
 /** Tells the server the payment window reported success. Resolves to whether the plan is active yet. */
@@ -46,8 +47,9 @@ export async function confirmPayment(proof: PaymentProof): Promise<boolean> {
   return active;
 }
 
-export function stopRenewing(): Promise<void> {
-  return api<void>("/v1/billing/cancel", { method: "POST" });
+/** Stops the plan renewing. `idempotencyKey` makes a repeat of the same request harmless. */
+export function stopRenewing(idempotencyKey?: string): Promise<void> {
+  return api<void>("/v1/billing/cancel", { method: "POST", idempotencyKey });
 }
 
 export function getAccount(): Promise<Account> {

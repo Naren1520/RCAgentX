@@ -283,11 +283,24 @@ Restart the API after changing these. What the assistant knows is the file `apps
 | Go formatting | `gofmt -l apps packages` (prints nothing when clean) |
 | Go checks | `go vet ./...` |
 | Go tests | `go test ./...` |
+| Go tests that need Postgres | `go test -p 1 -run Integration ./apps/... ./packages/...` with `TEST_DATABASE_URL` set (see below) |
 | Website types | `pnpm --dir apps/web exec tsc --noEmit` |
 | Website lint | `pnpm --dir apps/web lint` |
 | Website tests | `pnpm --dir apps/web test` |
 | Website build | `pnpm --dir apps/web build` |
 | Voice worker tests | `cd apps/voice; .venv\Scripts\python -m unittest discover -s tests` |
+
+The tests whose names start with `TestIntegration` use a real Postgres: the idempotency store, the job queue and the paged lists. They skip themselves unless `TEST_DATABASE_URL` names a database with the migrations applied. Use a throwaway database, never one with real data, because the tests add and remove rows. With the local Supabase stack running:
+
+```powershell
+docker exec supabase_db_RCAgentX psql -U postgres -c "create database rcagentx_test"
+Get-Content supabase/tests/stub_auth.sql | docker exec -i supabase_db_RCAgentX psql -U postgres -d rcagentx_test -q
+Get-ChildItem supabase/migrations/*.sql | Sort-Object Name | ForEach-Object { Get-Content $_ | docker exec -i supabase_db_RCAgentX psql -U postgres -d rcagentx_test -q -v ON_ERROR_STOP=1 }
+$env:TEST_DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:54322/rcagentx_test?sslmode=disable"
+go test -p 1 -count=1 -run Integration ./apps/... ./packages/...
+```
+
+CI runs the same tests against a fresh Postgres on every push.
 
 After adding a file to `supabase/migrations`, apply it:
 
