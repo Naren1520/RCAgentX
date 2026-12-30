@@ -35,6 +35,31 @@ body {
   overscroll-behavior: none;
 }
 
+/* Scrollbars: the signal yellow with an ink edge, ink while dragged. */
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-stone);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-signal);
+  background-clip: padding-box;
+  border: 2px solid var(--color-ink);
+  border-radius: 999px;
+  min-height: 48px;
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--color-ink);
+}
+/* Firefox. Kept apart: where these apply, Chrome ignores the rules above. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--color-signal) var(--color-stone);
+  }
+}
+
 body {
   font-family: var(--font-sans);
   font-size: 1rem;

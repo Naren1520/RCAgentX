@@ -5,6 +5,7 @@
 export const legal = {
   product: "RCAgentX",
   operator: "Naren S J",
+  social: "https://github.com/Naren1520",
   contactEmail: "narensonu1520@gmail.com",
   governingLaw: "India",
   /** Shown as "Last updated". Use a plain date. */
