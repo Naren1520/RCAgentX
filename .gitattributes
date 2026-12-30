@@ -1,0 +1,37 @@
+# Line endings. Text is stored with LF in the repository; each machine gets its
+# own native endings on checkout, except the files below that need one kind.
+* text=auto
+
+# Windows scripts must keep CRLF or cmd.exe misreads them.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# These run on Linux (containers, CI) and must keep LF.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+
+# Never treated as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.exe binary
+*.zip binary
+
+# Generated: left out of diffs and language statistics.
+pnpm-lock.yaml linguist-generated=true -diff
+go.sum linguist-generated=true

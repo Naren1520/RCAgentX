@@ -5,7 +5,7 @@ export function Terms() {
   return (
     <LegalPage
       title="Terms of use"
-      intro={`These terms are the agreement between you and ${legal.operator}, who operates ${legal.product}. By creating an account or using the service you agree to them.`}
+      intro={`These terms are the agreement between you and ${legal.operator}, who operate ${legal.product}. By creating an account or using the service you agree to them.`}
     >
       <Section title="What the service does">
         <p>

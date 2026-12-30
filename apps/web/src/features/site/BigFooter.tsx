@@ -50,9 +50,15 @@ export function BigFooter() {
       <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-x-6 gap-y-2 border-t border-moss px-5 py-5 text-sm text-line sm:px-8">
         <p>
           {legal.product} is operated by{" "}
-          <Link href={legal.social} className="underline underline-offset-4 hover:opacity-80">
-            {legal.operator}.
-          </Link>
+          {legal.operators.map((person, i) => (
+            <span key={person.name}>
+              {i > 0 ? " and " : null}
+              <Link href={person.social} className="underline underline-offset-4 hover:opacity-80">
+                {person.name}
+              </Link>
+            </span>
+          ))}
+          .
         </p>
         <p>Works with Claude Code. Thirteen more agents are experimental.</p>
       </div>

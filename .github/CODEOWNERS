@@ -1,0 +1,9 @@
+# Who must approve changes. The last matching line wins.
+*                       @Naren1520 @Pranava-Pai-N
+
+# Anything that touches sign-in, money, the database or deployment.
+/supabase/migrations/   @Naren1520 @Pranava-Pai-N
+/apps/api/internal/payments/  @Naren1520 @Pranava-Pai-N
+/packages/              @Naren1520 @Pranava-Pai-N
+/.github/               @Naren1520 @Pranava-Pai-N
+/deploy/                @Naren1520 @Pranava-Pai-N
