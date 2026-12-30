@@ -3,6 +3,7 @@ import { BigLine } from "@/features/landing/BigLine";
 import { modes, questions, steps } from "@/features/landing/content";
 import { Hub } from "@/features/landing/Hub";
 import { HeroArt } from "@/features/landing/HeroArt";
+import { ScrollType } from "@/features/landing/ScrollType";
 import { Showcase } from "@/features/landing/Showcase";
 import { PageShell } from "@/features/site/PageShell";
 import { Reveal } from "@/features/site/Reveal";
@@ -69,6 +70,8 @@ export default function Home() {
           <Showcase />
         </div>
       </section>
+
+      <ScrollType />
 
       <section aria-labelledby="hub-title" className="border-b border-line">
         <div className={`${wrap} py-16 md:py-24`}>

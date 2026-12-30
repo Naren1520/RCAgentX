@@ -35,8 +35,7 @@ function Screw({ className }: { className: string }) {
   );
 }
 
-/** The contraption around a screen: a lopsided plate with a cog, a lamp, a cable and screws. */
-function Machine({ children }: { children: ReactNode }) {
+export function Machine({ children }: { children: ReactNode }) {
   return (
     <div className="relative px-4 py-8 sm:px-12 sm:py-12">
       <svg aria-hidden viewBox="0 0 100 100" className="absolute -top-1 left-[12%] size-16 sm:size-24">
@@ -88,7 +87,6 @@ function Step({ children }: { children: ReactNode }) {
   );
 }
 
-// Level bars of the call, as fractions of the row. Fixed so the picture is the same on every visit.
 const levels = [0.3, 0.55, 0.9, 0.45, 0.7, 1, 0.6, 0.35, 0.8, 0.5, 0.25, 0.65, 0.4, 0.75, 0.3, 0.55, 0.85, 0.4];
 
 function ScreenFor({ id, answer, onAnswer }: { id: string; answer: Answer; onAnswer: (a: Answer) => void }) {
@@ -165,23 +163,25 @@ const arrow =
   "absolute top-1/2 z-30 flex size-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 border-ink bg-paper " +
   "text-xl font-bold hover:bg-signal sm:size-14";
 
-/** A self-advancing carousel of three machines, one per thing you can do from the phone. */
+// The machines stand level in a row. This is how far apart, as a share of a
+// machine's width: over 100 leaves a gap, and the neighbours peek in at the edges.
+const STEP = 108;
+
+const wrapped = (n: number) => ((n % slides.length) + slides.length) % slides.length;
+
 export function Showcase() {
-  const [index, setIndex] = useState(0);
+  const [turn, setTurn] = useState(0);
+  const index = wrapped(turn);
   const [answer, setAnswer] = useState<Answer>();
   const [held, setHeld] = useState(false);
   const current = slides[index];
 
-  // Moves on by itself, and waits while someone is pointing at it or using it.
-  // With reduced motion it stays where it is.
   useEffect(() => {
     if (held || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = setTimeout(() => setIndex((i) => (i + 1) % slides.length), 5000);
+    const timer = setTimeout(() => setTurn((t) => t + 1), 5000);
     return () => clearTimeout(timer);
-  }, [index, held]);
+  }, [turn, held]);
 
-  // The mouse wheel steps through the machines. At the first and last one the
-  // wheel is left alone, so the page scrolls on and nobody gets stuck here.
   const stage = useRef<HTMLDivElement>(null);
   const turnedAt = useRef(0);
   useEffect(() => {
@@ -192,23 +192,21 @@ export function Showcase() {
       const next = index + Math.sign(delta);
       if (event.ctrlKey || !delta || next < 0 || next >= slides.length) return;
       event.preventDefault();
-      // One flick sends many events; take one step for each.
       if (event.timeStamp - turnedAt.current < 700) return;
       turnedAt.current = event.timeStamp;
-      setIndex(next);
+      setTurn((t) => t + Math.sign(delta));
     }
     // Not React's onWheel: that one cannot stop the page from scrolling.
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
   }, [index]);
 
-  // Dragging sideways, by mouse or finger, turns it too.
   const dragFrom = useRef<number | null>(null);
   function drop(x: number) {
     if (dragFrom.current === null) return;
     const moved = x - dragFrom.current;
     dragFrom.current = null;
-    if (Math.abs(moved) > 50) setIndex((i) => (i - Math.sign(moved) + slides.length) % slides.length);
+    if (Math.abs(moved) > 50) setTurn((t) => t - Math.sign(moved));
   }
 
   return (
@@ -225,7 +223,6 @@ export function Showcase() {
         ref={stage}
         className="relative cursor-grab touch-pan-y overflow-hidden py-6 select-none active:cursor-grabbing"
         onPointerDown={(e) => {
-          // A press on a button is a click, not the start of a drag.
           if (e.button !== 0 || (e.target as Element).closest("button")) return;
           dragFrom.current = e.clientX;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -236,16 +233,16 @@ export function Showcase() {
         }}
       >
         <div className="grid justify-items-center">
-          {slides.map((slide, i) => {
-            // With three slides, each is either in front, waiting on the right or waiting on the left.
-            const place = (i - index + slides.length) % slides.length;
-            const position = place === 0 ? "z-10" : place === 1 ? "translate-x-[88%] scale-[0.8] rotate-6" : "-translate-x-[88%] scale-[0.8] -rotate-6";
+          {[-2, -1, 0, 1, 2].map((place) => {
+            const slide = slides[wrapped(turn + place)];
             return (
               <div
-                key={slide.id}
+                key={turn + place}
                 inert={place !== 0}
-                className={`col-start-1 row-start-1 w-full max-w-[46rem] px-2 transition-transform duration-500 ease-out ${position}`}
+                className={`col-start-1 row-start-1 w-full max-w-[46rem] px-2 transition-transform duration-700 ease-out ${place === 0 ? "z-10" : ""}`}
+                style={{ translate: `${place * STEP}%` }}
               >
+                <h2 className="mb-3 text-center text-3xl sm:text-4xl">{slide.title}</h2>
                 <Machine>
                   <ScreenFor id={slide.id} answer={answer} onAnswer={setAnswer} />
                 </Machine>
@@ -253,17 +250,14 @@ export function Showcase() {
             );
           })}
         </div>
-        <button type="button" aria-label="Previous" onClick={() => setIndex((i) => (i + slides.length - 1) % slides.length)} className={`${arrow} left-2 lg:left-[calc(50%-29rem)]`}>
+        <button type="button" aria-label="Previous" onClick={() => setTurn((t) => t - 1)} className={`${arrow} left-2 lg:left-[calc(50%-29rem)]`}>
           <span aria-hidden>‹</span>
         </button>
-        <button type="button" aria-label="Next" onClick={() => setIndex((i) => (i + 1) % slides.length)} className={`${arrow} right-2 lg:right-[calc(50%-29rem)]`}>
+        <button type="button" aria-label="Next" onClick={() => setTurn((t) => t + 1)} className={`${arrow} right-2 lg:right-[calc(50%-29rem)]`}>
           <span aria-hidden>›</span>
         </button>
       </div>
-      <div className="mx-auto grid max-w-4xl gap-4 px-5 pt-4 md:min-h-32 md:grid-cols-2 md:gap-0">
-        <h2 className="text-3xl sm:text-4xl md:border-r md:border-line md:pr-8 md:text-right">{current.title}</h2>
-        <p className="max-w-[48ch] text-left text-moss md:pl-8">{current.body}</p>
-      </div>
+      <p className="mx-auto max-w-[62ch] px-5 pt-4 text-center text-moss md:min-h-20">{current.body}</p>
     </div>
   );
 }

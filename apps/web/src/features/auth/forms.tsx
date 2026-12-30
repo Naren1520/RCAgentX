@@ -6,6 +6,7 @@ import { Suspense, useState, type FormEvent } from "react";
 import { safeNext } from "@/shared/safe-next";
 import { supabase } from "@/shared/supabase/client";
 import { Button, Field, Notice } from "@/shared/ui/controls";
+import { LampSwitch } from "./LampSwitch";
 import { authMessage, checkEmail, checkPassword, MIN_PASSWORD } from "./errors";
 
 type FieldErrors = { email?: string; password?: string };
@@ -15,7 +16,6 @@ function fields(form: HTMLFormElement) {
   return { email: String(data.get("email") ?? "").trim(), password: String(data.get("password") ?? "") };
 }
 
-/** Shown when the email-link handler sends someone back with a dead link. */
 function LinkProblem() {
   if (useSearchParams().get("problem") !== "link") return null;
   return <Notice tone="error">That link has expired or was already used. Sign in, or request a new one.</Notice>;
@@ -26,6 +26,7 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [shown, setShown] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,7 +52,12 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+    <form
+      onSubmit={submit}
+      noValidate
+      className="flex flex-col gap-5 sm:flex-row sm:items-center"
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-5">
       {problem ? (
         <Notice tone="error">{problem}</Notice>
       ) : (
@@ -60,15 +66,33 @@ export function LoginForm() {
         </Suspense>
       )}
       <Field id="email" name="email" type="email" label="Email" autoComplete="email" error={errors.email} required />
-      <Field id="password" name="password" type="password" label="Password" autoComplete="current-password" error={errors.password} required />
-      <Button type="submit" busy={busy}>
-        {busy ? "Signing in…" : "Sign in"}
-      </Button>
+      <Field id="password" name="password" type={shown ? "text" : "password"} label="Password" autoComplete="current-password"
+        error={errors.password}
+        required
+        trailing={
+          <button
+            type="button"
+            aria-label="Show password"
+            aria-pressed={shown}
+            onClick={() => setShown((v) => !v)}
+            className="flex w-11 cursor-pointer items-center justify-center rounded-control text-moss hover:text-ink"
+          >
+            {/* An open eye; a line through it while the password is showing. */}
+            <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+              <circle cx="12" cy="12" r="3" />
+              {shown ? <path d="M4 4l16 16" /> : null}
+            </svg>
+          </button>
+        }
+      />
       <p className="text-sm text-moss">
         <Link href="/forgot-password" className="underline underline-offset-4 hover:text-ink">
           Forgot your password?
         </Link>
       </p>
+      </div>
+      <LampSwitch busy={busy} />
     </form>
   );
 }
