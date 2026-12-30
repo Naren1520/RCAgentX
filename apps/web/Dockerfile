@@ -2,7 +2,7 @@
 #
 # NEXT_PUBLIC_* values are compiled into the JavaScript and the security
 # headers at build time, so one image belongs to one environment.
-FROM node:22-alpine AS base
+FROM node:26-alpine AS base
 RUN npm install -g pnpm@11.21.0
 WORKDIR /app
 
@@ -33,7 +33,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN pnpm build
 
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
