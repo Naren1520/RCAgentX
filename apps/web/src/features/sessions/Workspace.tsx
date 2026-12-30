@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { listDevices, platformName, removeDevice, type Device } from "@/features/devices/api";
-import { messageOf } from "@/shared/api";
+import { ApiError, messageOf } from "@/shared/api";
+import { actionKeys } from "@/shared/idempotency";
+import { optimistic, takeOut } from "@/shared/optimistic";
 import type {
   AgentsListResult,
   PermissionRequest,
@@ -24,7 +26,7 @@ import { useCall } from "@/features/voice/use-call";
 import { Approvals } from "./Approvals";
 import { FirstLaptop } from "./FirstLaptop";
 import { RelayError } from "./relay";
-import { Transcript } from "./Transcript";
+import { Transcript, type Outgoing } from "./Transcript";
 import { useRelay } from "./use-relay";
 
 type Pane = "laptops" | "sessions" | "chat";
@@ -83,6 +85,10 @@ export function Workspace() {
   const [reloadKey, setReloadKey] = useState(0);
   const [deviceId, setDeviceId] = useState<string>();
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeProblem, setRemoveProblem] = useState<string>();
+  // Laptops whose removal is on its way: a list loaded meanwhile must not bring them back.
+  const removing = useRef(new Set<string>());
+  const [removeKeys] = useState(actionKeys);
 
   const [info, setInfo] = useState<AgentsListResult>();
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -93,6 +99,14 @@ export function Workspace() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
+  // The message just sent, shown in the conversation until the laptop's own
+  // record of it arrives: any message from the person later than `afterSeq`.
+  const [outgoing, setOutgoing] = useState<Outgoing & { afterSeq: number }>();
+  const sendCount = useRef(0);
+  // The session on screen, for work that finishes after the person has moved on.
+  const openSession = useRef<string | undefined>(undefined);
+  // Permission requests the laptop has said are settled, so a failed answer does not bring one back.
+  const settled = useRef(new Set<string>());
 
   const voiceDeviceId = voice.deviceId;
   const device = devices?.find((d) => d.id === deviceId);
@@ -108,7 +122,7 @@ export function Workspace() {
     listDevices()
       .then((list) => {
         if (stale) return;
-        setDevices(list);
+        setDevices(list.filter((d) => !removing.current.has(d.id)));
         setDevicesError(undefined);
       })
       .catch((error) => !stale && setDevicesError(messageOf(error)));
@@ -163,7 +177,13 @@ export function Workspace() {
     if (!relay) return;
     return relay.onMessage((env) => {
       // A laptop we do not know about came online: it was just paired.
-      if (env.type === "presence" && env.device_id && devices && !devices.some((d) => d.id === env.device_id)) {
+      if (
+        env.type === "presence" &&
+        env.device_id &&
+        devices &&
+        !removing.current.has(env.device_id) &&
+        !devices.some((d) => d.id === env.device_id)
+      ) {
         setReloadKey((k) => k + 1);
       }
       if (env.device_id !== deviceId) return;
@@ -187,6 +207,7 @@ export function Workspace() {
         if (voiceDeviceId === deviceId) say(`The agent is asking to use ${request.tool}. Allow it or not on the screen.`);
       } else if (env.type === "permission.resolved") {
         const { id } = env.payload as PermissionResolved;
+        settled.current.add(id);
         setWaiting((prev) => prev.filter((r) => r.id !== id));
       }
     });
@@ -195,56 +216,82 @@ export function Workspace() {
   function chooseDevice(id: string) {
     if (voice.live && id !== voice.deviceId) voice.end();
     setDeviceId(id);
+    openSession.current = undefined;
     setSessionId(undefined);
     setSessions([]);
     setEvents([]);
     setWaiting([]);
+    setOutgoing(undefined);
     setInfo(undefined);
     setAgent(undefined);
     setProblem(undefined);
+    setRemoveProblem(undefined);
     setConfirmRemove(false);
     setPane("sessions");
   }
 
   function chooseSession(id?: string) {
     lastSpoken.current = 0;
+    openSession.current = id;
     setSessionId(id);
     setEvents([]);
     setWaiting([]);
+    setOutgoing(undefined);
     setProblem(undefined);
     setPane("chat");
   }
 
-  /** Sends the answer to an agent's permission request. */
+  /**
+   * Sends the answer to an agent's permission request. The request leaves the
+   * screen at once; if the answer does not get through it comes back where it
+   * was, with the reason, so it can be answered again.
+   */
   async function answer(request: PermissionRequest, allow: boolean) {
     if (!relay || !deviceId) return;
-    setProblem(undefined);
-    try {
-      await relay.request(deviceId, "permission.decision", { id: request.id, session_id: request.session_id, allow });
-      setWaiting((prev) => prev.filter((r) => r.id !== request.id));
-    } catch (error) {
-      // Already answered elsewhere or out of time: it is no longer a question.
-      if (error instanceof RelayError && error.code === "not_found") {
+    const removal = takeOut(waiting, (r) => r.id, request.id);
+    if (!removal) return;
+    await optimistic({
+      apply() {
+        setProblem(undefined);
         setWaiting((prev) => prev.filter((r) => r.id !== request.id));
-      }
-      setProblem(relayMessage(error));
-    }
+      },
+      run: () => relay.request(deviceId, "permission.decision", { id: request.id, session_id: request.session_id, allow }),
+      rollback(error) {
+        // Already answered elsewhere or out of time: it is no longer a question.
+        const over = (error instanceof RelayError && error.code === "not_found") || settled.current.has(request.id);
+        // Put it back only into the conversation it belongs to.
+        if (!over && openSession.current === request.session_id) setWaiting((prev) => removal.restore(prev));
+        setProblem(relayMessage(error));
+      },
+    });
   }
 
-  /** Sends a prompt to the agent. Resolves to whether it was accepted. */
+  /**
+   * Sends a prompt to the agent. Resolves to whether it was accepted. The
+   * message shows in the conversation straight away, and is taken out again if
+   * it could not be sent.
+   */
   async function submit(message: string): Promise<boolean> {
     if (!relay || !deviceId || !message || sending) return false;
+    const id = ++sendCount.current;
     setSending(true);
     setProblem(undefined);
+    setOutgoing({ id, text: message, afterSeq: events.at(-1)?.seq ?? -1 });
     try {
       const reply = await relay.request<Session>(deviceId, "session.prompt", {
         session_id: sessionId,
         agent: sessionId ? undefined : agent,
         text: message,
       });
-      if (reply.payload && reply.payload.id !== sessionId) setSessionId(reply.payload.id);
+      setOutgoing((current) => (current?.id === id ? { ...current, sent: true } : current));
+      // A new session has its id now. Open it, unless the person went elsewhere while this was sending.
+      if (reply.payload && reply.payload.id !== sessionId && openSession.current === sessionId) {
+        openSession.current = reply.payload.id;
+        setSessionId(reply.payload.id);
+      }
       return true;
     } catch (error) {
+      setOutgoing((current) => (current?.id === id ? undefined : current));
       setProblem(relayMessage(error));
       return false;
     } finally {
@@ -254,7 +301,11 @@ export function Workspace() {
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
-    if (await submit(text.trim())) setText("");
+    const message = text.trim();
+    if (!message || !canSend || sending) return;
+    setText("");
+    // Not sent: the words go back in the box, unless something new was typed meanwhile.
+    if (!(await submit(message))) setText((current) => current || message);
   }
 
   /** What was said in free voice mode: a command, or a prompt for the agent. */
@@ -288,23 +339,50 @@ export function Workspace() {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
   }
 
+  /**
+   * Removes the selected laptop. It leaves the list at once; if the request
+   * fails it goes back to the place it had, and the reason is shown.
+   */
   async function remove() {
-    if (!deviceId) return;
-    try {
-      await removeDevice(deviceId);
-      setDeviceId(undefined);
-      setPane("laptops");
-      reloadDevices();
-    } catch (error) {
-      setProblem(messageOf(error));
-    } finally {
-      setConfirmRemove(false);
-    }
+    const id = deviceId;
+    const removal = id && devices ? takeOut(devices, (d) => d.id, id) : undefined;
+    if (!id || !removal) return;
+    const key = removeKeys.for(id);
+    const outcome = await optimistic({
+      apply() {
+        removing.current.add(id);
+        setConfirmRemove(false);
+        setRemoveProblem(undefined);
+        setProblem(undefined);
+        setDevices((list) => list?.filter((d) => d.id !== id));
+        setDeviceId(undefined);
+        setPane("laptops");
+      },
+      async run() {
+        try {
+          await removeDevice(id, key);
+        } catch (error) {
+          // Already removed, here or somewhere else: that is what was asked for.
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+        }
+      },
+      rollback(error) {
+        removing.current.delete(id);
+        setDevices((list) => (list ? removal.restore(list) : list));
+        // Select it again, unless the person has picked another laptop since.
+        setDeviceId((current) => current ?? id);
+        setRemoveProblem(`${removal.item.name} could not be removed. ${messageOf(error)}`);
+      },
+    });
+    removing.current.delete(id);
+    removeKeys.settle(key, outcome.ok ? undefined : outcome.error);
   }
 
   const show = (p: Pane) => (pane === p ? "flex" : "hidden md:flex");
   const working = session?.status === "running";
   const canSend = deviceOnline && state === "open" && (sessionId ? !working : Boolean(agent));
+  // The sent message stands in until the laptop's own copy of it is in the conversation.
+  const echo = outgoing && !events.some((e) => e.kind === "user" && e.seq > outgoing.afterSeq) ? outgoing : undefined;
 
   return (
     <div className="flex h-dvh flex-col">
@@ -367,6 +445,11 @@ export function Workspace() {
               <Button variant="quiet" className="mt-3" onClick={reloadDevices}>
                 Try again
               </Button>
+            </div>
+          )}
+          {removeProblem && (
+            <div className="px-4 pb-3">
+              <Notice tone="error">{removeProblem}</Notice>
             </div>
           )}
           {!devices && !devicesError && <ListSkeleton what="your laptops" />}
@@ -547,9 +630,9 @@ export function Workspace() {
                 )}
               </div>
 
-              {sessionId ? (
+              {sessionId || echo ? (
                 <>
-                  <Transcript events={events} working={Boolean(working)} waiting={waiting.length > 0} />
+                  <Transcript events={events} working={Boolean(working)} waiting={waiting.length > 0} sending={echo} />
                   <Approvals requests={waiting} onAnswer={answer} />
                 </>
               ) : (

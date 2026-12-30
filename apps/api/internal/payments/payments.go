@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"rcagentx/apps/api/internal/billing"
 	"rcagentx/apps/api/internal/invoices"
 	"rcagentx/packages/common/apperr"
+	"rcagentx/packages/common/jobs"
 )
 
 // Plans is the part of billing that payments depend on.
@@ -30,12 +32,62 @@ type Invoicer interface {
 	Issue(ctx context.Context, c invoices.Charge) error
 }
 
+// Enqueuer adds background jobs. It is the part of the job queue payments uses.
+type Enqueuer interface {
+	Enqueue(ctx context.Context, x jobs.Execer, kind string, payload any, opts jobs.EnqueueOptions) error
+}
+
+// JobIssueInvoice is the job that makes the invoice for one payment.
+const JobIssueInvoice = "payments.issue_invoice"
+
+// invoiceJob is JobIssueInvoice's payload. It names things at Razorpay; the
+// amounts are read from Razorpay when the job runs.
+type invoiceJob struct {
+	Subscription string `json:"subscription"`
+	Payment      string `json:"payment"`
+}
+
 type Service struct {
 	cfg      Config
 	db       *pgxpool.Pool
 	rz       Gateway
 	plans    Plans
 	invoices Invoicer
+	jobs     Enqueuer
+	wake     func()
+}
+
+// UseJobs makes invoices be issued by a background job instead of inside the
+// request that heard about the payment. wake nudges the worker in this process.
+func (s *Service) UseJobs(q Enqueuer, wake func()) {
+	s.jobs, s.wake = q, wake
+}
+
+// queueInvoice schedules the invoice for a payment. Adding it twice for the
+// same payment is harmless.
+func (s *Service) queueInvoice(ctx context.Context, subscription, payment string) error {
+	if !paymentID.MatchString(payment) {
+		return nil
+	}
+	err := s.jobs.Enqueue(ctx, nil, JobIssueInvoice, invoiceJob{Subscription: subscription, Payment: payment},
+		jobs.EnqueueOptions{DedupeKey: payment, MaxAttempts: 12})
+	if err == nil && s.wake != nil {
+		s.wake()
+	}
+	return err
+}
+
+// IssueInvoiceJob is the handler for JobIssueInvoice.
+func (s *Service) IssueInvoiceJob(ctx context.Context, job jobs.Job) error {
+	var in invoiceJob
+	if err := json.Unmarshal(job.Payload, &in); err != nil || in.Subscription == "" || !paymentID.MatchString(in.Payment) {
+		return jobs.Permanent(errors.New("payments: invoice job has a bad payload"))
+	}
+	sub, err := s.rz.GetSubscription(ctx, in.Subscription)
+	if err != nil {
+		return fmt.Errorf("fetch subscription: %w", err)
+	}
+	return s.bill(ctx, sub, in.Payment)
 }
 
 func NewService(cfg Config, db *pgxpool.Pool, rz Gateway, plans Plans, inv Invoicer) *Service {
@@ -228,7 +280,11 @@ func (s *Service) confirm(ctx context.Context, userID, payment, subscription, si
 	}
 	// The signature ties this payment to this subscription. If the invoice
 	// cannot be made right now, Razorpay's event makes it shortly.
-	if err := s.bill(ctx, sub, payment); err != nil {
+	if s.jobs != nil {
+		if err := s.queueInvoice(ctx, sub.ID, payment); err != nil {
+			slog.Error("payments: queue invoice at checkout", "err", err)
+		}
+	} else if err := s.bill(ctx, sub, payment); err != nil {
 		slog.Error("payments: issue invoice at checkout", "err", err)
 	}
 	return active, nil
@@ -325,7 +381,14 @@ func (s *Service) Event(ctx context.Context, eventID string, body []byte, signat
 	}
 	// The event is signed, so the payment it names is one on this
 	// subscription. A failure here makes Razorpay send the event again.
-	if pay := event.Payload.Payment.Entity.ID; pay != "" {
+	if pay := event.Payload.Payment.Entity.ID; pay != "" && s.jobs != nil {
+		// Queued, so Razorpay gets its answer quickly and the invoice is
+		// retried on its own if anything it needs is down.
+		if err := s.queueInvoice(ctx, sub.ID, pay); err != nil {
+			slog.Error("payments: queue invoice", "event", event.Event, "err", err)
+			return apperr.Internal(err)
+		}
+	} else if pay != "" {
 		if err := s.bill(ctx, sub, pay); err != nil {
 			slog.Error("payments: issue invoice", "event", event.Event, "err", err)
 			return errProvider.Wrap(err)

@@ -38,17 +38,33 @@ function Entry({ event }: { event: SessionEvent }) {
   }
 }
 
-export function Transcript({ events, working, waiting }: { events: SessionEvent[]; working: boolean; waiting: boolean }) {
+/**
+ * A message the person has just sent, shown before the laptop's own record of
+ * it arrives. It is dimmed until the laptop has accepted it (`sent`).
+ */
+export type Outgoing = { id: number; text: string; sent?: boolean };
+
+export function Transcript({
+  events,
+  working,
+  waiting,
+  sending,
+}: {
+  events: SessionEvent[];
+  working: boolean;
+  waiting: boolean;
+  sending?: Outgoing;
+}) {
   const end = useRef<HTMLDivElement>(null);
   const last = events.at(-1)?.seq;
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [last, working, waiting]);
+  }, [last, working, waiting, sending?.id]);
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6" aria-live="polite">
-      {events.length === 0 && !working && (
+      {events.length === 0 && !working && !sending && (
         <Skeleton what="this conversation" className="flex flex-col gap-4">
           <Bone className="ml-auto h-10 w-3/5" />
           <Bone className="h-4 w-4/5" />
@@ -60,6 +76,16 @@ export function Transcript({ events, working, waiting }: { events: SessionEvent[
         {events.map((event) => (
           <Entry key={event.seq} event={event} />
         ))}
+        {sending && (
+          <li
+            className={`ml-auto max-w-[85%] rounded-control bg-ink px-3.5 py-2.5 whitespace-pre-wrap text-paper ${
+              sending.sent ? "" : "opacity-60"
+            }`}
+          >
+            {sending.text}
+            {!sending.sent && <span className="sr-only"> (sending)</span>}
+          </li>
+        )}
         {working && (
           <li className="flex items-center gap-2 text-sm text-moss">
             <span aria-hidden className="size-2.5 animate-pulse bg-signal outline outline-1 outline-ink" />

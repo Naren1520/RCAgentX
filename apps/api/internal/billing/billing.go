@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"rcagentx/packages/common/apperr"
+	"rcagentx/packages/common/cache"
 )
 
 // cacheFor is how long plans and settings are reused before being read again.
@@ -100,12 +101,17 @@ type catalog struct {
 
 type Service struct {
 	db *pgxpool.Pool
+	// shared holds answers every instance of the API can reuse.
+	shared cache.Store
 
 	mu  sync.Mutex
 	cat *catalog
 }
 
-func NewService(db *pgxpool.Pool) *Service { return &Service{db: db} }
+// NewService takes the cache the price list is kept in. nil means none.
+func NewService(db *pgxpool.Pool, shared cache.Store) *Service {
+	return &Service{db: db, shared: shared}
+}
 
 // catalog returns the plans and settings, reading them again when stale. If
 // the database cannot be read, the last known copy keeps being used: a blip
@@ -172,7 +178,18 @@ func (s *Service) load(ctx context.Context) (*catalog, error) {
 }
 
 // PublicPlans lists the plans shown to everyone, cheapest first.
+//
+// This is the most requested thing the API serves (every visit to the home
+// page and the account page), so the list is kept in the shared cache.
+// Changes made in the admin console show within cacheFor.
 func (s *Service) PublicPlans(ctx context.Context) ([]Plan, error) {
+	if s.shared == nil {
+		return s.publicPlans(ctx)
+	}
+	return cache.Fetch(ctx, s.shared, "billing:public-plans:v1", cacheFor, s.publicPlans)
+}
+
+func (s *Service) publicPlans(ctx context.Context) ([]Plan, error) {
 	c, err := s.catalog(ctx)
 	if err != nil {
 		return nil, apperr.Internal(err)

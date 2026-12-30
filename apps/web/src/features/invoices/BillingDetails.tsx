@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { messageOf } from "@/shared/api";
+import { actionKeys } from "@/shared/idempotency";
 import { Button, Field, Notice } from "@/shared/ui/controls";
 import { getBillingProfile, saveBillingProfile, type BillingProfile } from "./api";
 import { stateLabel, states } from "./states";
@@ -15,6 +16,8 @@ export function BillingDetails() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  // Saving the same details again after a lost answer repeats the request, not the change.
+  const [saveKeys] = useState(actionKeys);
 
   useEffect(() => {
     let current = true;
@@ -38,10 +41,13 @@ export function BillingDetails() {
     event.preventDefault();
     setBusy(true);
     setProblem(undefined);
+    const key = saveKeys.for(JSON.stringify(draft));
     try {
-      setSaved(await saveBillingProfile(draft));
+      setSaved(await saveBillingProfile(draft, key));
+      saveKeys.settle(key);
       setEditing(false);
     } catch (error) {
+      saveKeys.settle(key, error);
       setProblem(messageOf(error));
     } finally {
       setBusy(false);

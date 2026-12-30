@@ -1,0 +1,94 @@
+# After every push to main: waits for Render to put the new version live,
+# checks that the API, the relay and the website really answer, and puts the
+# previous version back if they do not.
+#
+# Render already refuses a version whose /healthz fails and keeps the old one
+# serving. This covers what that misses: a version that starts, passes the
+# health check and still cannot do its job.
+#
+#   Variables: SMOKE_API_URL, SMOKE_RELAY_URL, SMOKE_WEB_URL,
+#              RENDER_API_SERVICE_ID, RENDER_RELAY_SERVICE_ID, NETLIFY_SITE_ID
+#   Secrets:   RENDER_API_KEY, NETLIFY_AUTH_TOKEN
+#
+# Skipped until SMOKE_API_URL is set. Without the Render or Netlify settings
+# it still checks and reports, but cannot roll back.
+name: Verify deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-deploy
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Check what is live
+    if: vars.SMOKE_API_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ github.sha }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      API_SERVICE: ${{ vars.RENDER_API_SERVICE_ID }}
+      RELAY_SERVICE: ${{ vars.RENDER_RELAY_SERVICE_ID }}
+      NETLIFY_SITE: ${{ vars.NETLIFY_SITE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for the new version to go live
+        id: wait
+        run: |
+          refused=0
+          if [ -n "$RENDER_API_KEY" ]; then
+            for service in "$API_SERVICE" "$RELAY_SERVICE"; do
+              [ -z "$service" ] && continue
+              code=0
+              bash deploy/scripts/verify-deploy.sh wait-render "$service" || code=$?
+              if [ "$code" = "3" ]; then refused=1; elif [ "$code" != "0" ]; then exit "$code"; fi
+            done
+          else
+            echo "RENDER_API_KEY is not set: waiting ten minutes instead of asking Render."
+            sleep 600
+          fi
+          echo "refused=$refused" >> "$GITHUB_OUTPUT"
+
+      - name: Check the API, the relay and the website
+        id: smoke
+        env:
+          SMOKE_URLS: |
+            ${{ vars.SMOKE_API_URL }}/healthz|"status":"ok"
+            ${{ vars.SMOKE_API_URL }}/v1/plans|"plans"
+            ${{ vars.SMOKE_RELAY_URL && format('{0}/healthz|"status":"ok"', vars.SMOKE_RELAY_URL) || '' }}
+            ${{ vars.SMOKE_WEB_URL }}
+        run: bash deploy/scripts/verify-deploy.sh smoke
+
+      - name: Put the previous version back
+        if: failure() && steps.smoke.conclusion == 'failure'
+        run: |
+          if [ -n "$RENDER_API_KEY" ]; then
+            for service in "$API_SERVICE" "$RELAY_SERVICE"; do
+              [ -z "$service" ] && continue
+              bash deploy/scripts/verify-deploy.sh rollback-render "$service" || echo "::error::Could not roll back Render service $service"
+            done
+          else
+            echo "::warning::RENDER_API_KEY is not set, so the API and relay were not rolled back."
+          fi
+          if [ -n "$NETLIFY_AUTH_TOKEN" ] && [ -n "$NETLIFY_SITE" ]; then
+            bash deploy/scripts/verify-deploy.sh rollback-netlify "$NETLIFY_SITE" || echo "::error::Could not roll back the website"
+          else
+            echo "::warning::NETLIFY_AUTH_TOKEN or NETLIFY_SITE_ID is not set, so the website was not rolled back."
+          fi
+          echo "::error::The new version failed its checks. See the steps above for what was rolled back."
+
+      - name: Report a version Render refused
+        if: steps.wait.outputs.refused == '1'
+        run: |
+          echo "::error::Render refused this version (failed build or health check). The previous version is still live."
+          exit 1

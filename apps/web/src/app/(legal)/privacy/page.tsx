@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Privacy } from "@/features/legal/Privacy";
+import { PageTransition } from "@/shared/ui/PageTransition";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Privacy />;
+  return (
+    <PageTransition>
+      <Privacy />
+    </PageTransition>
+  );
 }

@@ -1,6 +1,8 @@
 import { env } from "@/shared/env";
 import { supabase } from "@/shared/supabase/client";
 
+export { newIdempotencyKey } from "@/shared/idempotency";
+
 /** An error with a message that is safe and useful to show to the user. */
 export class ApiError extends Error {
   constructor(
@@ -15,10 +17,22 @@ export class ApiError extends Error {
 
 const TIMEOUT_MS = 15_000;
 
-type RequestInit = { method?: string; body?: unknown; headers?: Record<string, string>; timeoutMs?: number };
+type CallInit = {
+  method?: string;
+  body?: unknown;
+  /**
+   * Sent as the `Idempotency-Key` header on a request that must not take
+   * effect twice. The API answers a repeated key with the answer it gave the
+   * first time. Make it with `newIdempotencyKey()`, once per thing the person
+   * does, and send the same one again when retrying that same thing.
+   */
+  idempotencyKey?: string;
+};
+
+type RequestInit = CallInit & { headers?: Record<string, string>; timeoutMs?: number };
 
 /** Calls the RCAgentX API as the signed-in user. Throws ApiError on any failure. */
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: CallInit = {}): Promise<T> {
   const { data } = await supabase().auth.getSession();
   const token = data.session?.access_token;
   if (!token) {
@@ -35,6 +49,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       method: init.method ?? "GET",
       headers: {
         ...init.headers,
+        ...(init.idempotencyKey ? { "Idempotency-Key": init.idempotencyKey } : {}),
         ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,

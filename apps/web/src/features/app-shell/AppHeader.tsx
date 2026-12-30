@@ -43,7 +43,11 @@ export function AppHeader({ children }: { children?: ReactNode }) {
   const active = (href: string) => (href === "/app" ? pathname === "/app" : pathname.startsWith(href));
 
   return (
-    <header className="flex items-stretch justify-between gap-3 bg-ink px-4 text-paper sm:px-6 print:hidden">
+    // Named so a page change leaves the bar where it is (see "Page transitions" in globals.css).
+    <header
+      className="flex items-stretch justify-between gap-3 bg-ink px-4 text-paper sm:px-6 print:hidden"
+      style={{ viewTransitionName: "app-header" }}
+    >
       <div className="flex min-w-0 items-stretch gap-3 sm:gap-8">
         <Link href="/" className="flex items-center gap-2 py-3 font-display text-lg font-bold tracking-tight">
           <Logo />

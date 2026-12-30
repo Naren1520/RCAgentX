@@ -92,6 +92,56 @@ h3 {
   }
 }
 
+/* Page transitions (shared/ui/PageTransition.tsx). Moving to another route
+   fades the old page out and the new one in, briefly and without movement.
+   Browsers without view transitions simply change page as before. */
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes page-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+::view-transition-old(.page-fade) {
+  animation: 200ms ease-out both page-fade-out;
+}
+::view-transition-new(.page-fade) {
+  animation: 200ms ease-out both page-fade-in;
+}
+/* What surrounds the page (a layout) fades at the same pace when it changes too. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+/* The bars across the top (SiteHeader, AppHeader) are named, so they are not
+   part of the fading page. One that is on both pages stays exactly where the
+   new page has it instead of sliding there, and stays above the page. */
+::view-transition-group(site-header),
+::view-transition-group(app-header) {
+  animation: none;
+  z-index: 1;
+}
+::view-transition-old(site-header),
+::view-transition-new(site-header),
+::view-transition-old(app-header),
+::view-transition-new(app-header) {
+  animation-duration: 200ms;
+}
+/* Clicks during the fade reach the page instead of being swallowed. */
+::view-transition {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
 /* Scroll reveal (features/landing/Reveal.tsx). An element starts slightly
    moved and clear, and settles once it has scrolled into view. */
 .reveal {

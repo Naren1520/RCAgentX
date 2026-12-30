@@ -10,6 +10,7 @@ import (
 	"rcagentx/packages/common/apperr"
 	"rcagentx/packages/common/authn"
 	"rcagentx/packages/common/httpx"
+	"rcagentx/packages/common/page"
 )
 
 // Handler is the HTTP layer for devices. Routes need a signed-in user, apart
@@ -56,11 +57,15 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	list, err := h.svc.List(r.Context(), user.ID.String())
+	req, err := page.Parse(r, 50, 100)
 	if err != nil {
 		return err
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"devices": list})
+	list, next, err := h.svc.List(r.Context(), user.ID.String(), req)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"devices": list, "next_cursor": next})
 	return nil
 }
 

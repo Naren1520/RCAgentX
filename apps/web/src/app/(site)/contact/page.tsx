@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Contact } from "@/features/contact/Contact";
+import { PageTransition } from "@/shared/ui/PageTransition";
 
 export const metadata: Metadata = {
   title: "Contact",
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Contact />;
+  return (
+    <PageTransition>
+      <Contact />
+    </PageTransition>
+  );
 }

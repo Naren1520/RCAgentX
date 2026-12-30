@@ -298,3 +298,20 @@ Logs never contain request bodies, prompts, tokens or headers. Every response ca
 | Admin as a separate application | Staff tooling shares no code and no deployment with the product; it has its own database role |
 | Prices and limits in the database | Changed from the admin app without a release |
 | Invoices are immutable rows | They are tax records; details are copied in at the moment of issue |
+
+## Reliability and speed
+
+These parts sit in `packages/common` and are used by the API. The admin API keeps its own copies under `api/internal/common`, because the two applications share no code.
+
+| Part | Where | What it does |
+|---|---|---|
+| Compression | `httpx/compress.go` | Sends JSON as Brotli, or gzip for clients that only take that. Bodies under 1 KB, images and event streams are left alone. |
+| Pagination | `page/` | List endpoints take `?limit=` and `?cursor=` and answer with `next_cursor`. The cursor names the last row sent, so paging stays correct while rows are added. |
+| Cache | `cache/` | Keeps the price list for a minute. Shared through Redis when `REDIS_URL` is set, otherwise in memory. A cache that is down never fails a request. |
+| Idempotency keys | `idempotency/` | A request that changes something may carry an `Idempotency-Key` header. The first one does the work; a repeat gets the stored answer. Keys belong to one account, live 24 hours in `public.idempotency_keys`, and server errors are never stored. |
+| Job queue | `jobs/` | Work that should not hold up a request is a row in `public.jobs`. Workers take jobs with `FOR UPDATE SKIP LOCKED`, retry with a growing wait, and keep a job as `dead` after its last attempt. Invoices are issued this way. |
+| Circuit breakers | `breaker/` | After several failures in a row, calls to Razorpay or an AI provider fail at once for a short time instead of each waiting for a timeout. The support assistant moves to the next provider. |
+| Tracing | `observe/tracing.go` | With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request and each outside call is an OpenTelemetry span, named by route pattern. Query strings and bodies are never recorded. |
+| Rollback | `.github/workflows/verify-deploy.yml` | After a push to main, checks the live API, relay and website, and puts the previous version back on Render and Netlify if they do not answer properly. |
+
+Metrics added for these: `rcagentx_jobs`, `rcagentx_job_attempts_total`, `rcagentx_job_duration_seconds` and `rcagentx_breaker_state_changes_total`.

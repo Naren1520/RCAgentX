@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Terms } from "@/features/legal/Terms";
+import { PageTransition } from "@/shared/ui/PageTransition";
 
 export const metadata: Metadata = {
   title: "Terms of use",
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Terms />;
+  return (
+    <PageTransition>
+      <Terms />
+    </PageTransition>
+  );
 }

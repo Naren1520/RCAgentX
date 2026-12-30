@@ -11,8 +11,10 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"rcagentx/apps/api/internal/billing"
 	"rcagentx/apps/api/internal/devices"
@@ -24,8 +26,11 @@ import (
 	"rcagentx/apps/api/internal/voice"
 	"rcagentx/packages/common/apperr"
 	"rcagentx/packages/common/authn"
+	"rcagentx/packages/common/cache"
 	"rcagentx/packages/common/config"
 	"rcagentx/packages/common/httpx"
+	"rcagentx/packages/common/idempotency"
+	"rcagentx/packages/common/jobs"
 	"rcagentx/packages/common/observe"
 	"rcagentx/packages/common/voicegrant"
 )
@@ -48,10 +53,20 @@ func main() {
 	if err != nil {
 		slog.Warn("error reporting is off: SENTRY_DSN is not usable", "err", err)
 	}
+	stopTracing, err := observe.SetupTracing(context.Background(), "api")
+	if err != nil {
+		slog.Warn("tracing is off", "err", err)
+	}
 	err = run()
 	if err != nil {
 		slog.Error("api stopped", "err", err)
 	}
+	// Send the spans still waiting, but never hold up a shutdown for long.
+	traceCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if terr := stopTracing(traceCtx); terr != nil {
+		slog.Warn("tracing: could not send the last spans", "err", terr)
+	}
+	cancel()
 	flush()
 	if err != nil {
 		os.Exit(1)
@@ -85,7 +100,26 @@ func run() error {
 	deviceSvc := devices.NewService(devices.NewStore(db))
 	deviceHandler := devices.NewHandler(deviceSvc)
 
-	billingSvc := billing.NewService(db)
+	shared, err := cache.Open(ctx, cfg.RedisURL, "api")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shared.Close() }()
+	slog.Info("cache ready", "kind", shared.Kind())
+
+	billingSvc := billing.NewService(db, shared)
+
+	// Background work: a queue in Postgres, worked by every instance.
+	queue := jobs.NewQueue(db, "public.jobs")
+	worker := jobs.NewWorker(queue, jobs.Options{OnDone: observe.JobDone})
+	go queue.Sweep(ctx)
+	for _, status := range []string{"queued", "running", "dead"} {
+		observe.Gauge("rcagentx_jobs", "Background jobs by status.", prometheus.Labels{"status": status}, jobCount(ctx, queue, status))
+	}
+
+	// Answers to repeated requests, shared by every instance.
+	idem := idempotency.NewPostgres(db, "public.idempotency_keys")
+	go idem.Sweep(ctx)
 
 	payCfg := payments.Config{KeyID: cfg.RazorpayKeyID, KeySecret: cfg.RazorpayKeySecret, WebhookSecret: cfg.RazorpayWebhookSecret, BaseURL: cfg.RazorpayAPIURL}
 	if !payCfg.Enabled() {
@@ -95,6 +129,8 @@ func run() error {
 	invoiceHandler := invoices.NewHandler(invoiceSvc)
 	paymentSvc := payments.NewService(payCfg, db, payments.NewClient(payCfg), billingSvc, invoiceSvc)
 	paymentHandler := payments.NewHandler(paymentSvc, httpx.NewLimiter(ctx, 10, 5))
+	paymentSvc.UseJobs(queue, worker.Wake)
+	worker.Handle(payments.JobIssueInvoice, paymentSvc.IssueInvoiceJob)
 	go paymentSvc.Sweep(ctx)
 	billingHandler := billing.NewHandler(billingSvc, payCfg.Enabled())
 
@@ -117,15 +153,15 @@ func run() error {
 	var providers support.Chain
 	if cfg.GeminiKey != "" {
 		model := cmp.Or(cfg.GeminiModel, support.DefaultGeminiModel)
-		providers = append(providers, support.Provider{Name: "gemini", Assistant: support.NewCompat("gemini", support.GeminiBaseURL, cfg.GeminiKey, model)})
+		providers = append(providers, support.NewProvider("gemini", support.NewCompat("gemini", support.GeminiBaseURL, cfg.GeminiKey, model)))
 	}
 	if cfg.FallbackKey != "" {
 		url := cmp.Or(cfg.FallbackURL, support.DefaultFallbackBaseURL)
 		model := cmp.Or(cfg.FallbackModel, support.DefaultFallbackModel)
-		providers = append(providers, support.Provider{Name: "fallback", Assistant: support.NewCompat("fallback", url, cfg.FallbackKey, model)})
+		providers = append(providers, support.NewProvider("fallback", support.NewCompat("fallback", url, cfg.FallbackKey, model)))
 	}
 	if cfg.AnthropicKey != "" {
-		providers = append(providers, support.Provider{Name: "claude", Assistant: support.NewClaude(cfg.AnthropicKey, cfg.SupportModel, cfg.SupportAPIURL)})
+		providers = append(providers, support.NewProvider("claude", support.NewClaude(cfg.AnthropicKey, cfg.SupportModel, cfg.SupportAPIURL)))
 	}
 	var assistant support.Assistant
 	if len(providers) > 0 {
@@ -146,9 +182,21 @@ func run() error {
 
 	observe.ServeMetrics(ctx, cfg.MetricsAddr)
 
+	// Every handler is registered; start working the queue. Run returns
+	// once ctx is cancelled and the jobs in hand have finished.
+	workerDone := make(chan struct{})
+	go func() { defer close(workerDone); worker.Run(ctx) }()
+	defer func() {
+		select {
+		case <-workerDone:
+		case <-time.After(20 * time.Second):
+			slog.Warn("jobs: stopped waiting for running jobs; they will be retried")
+		}
+	}()
+
 	r := chi.NewRouter()
-	r.Use(httpx.RequestID, httpx.Recover, observe.HTTPMetrics(routePattern), httpx.AccessLog, httpx.SecurityHeaders,
-		httpx.CORS(cfg.AllowedOrigins), httpx.BodyLimit(16<<10))
+	r.Use(httpx.RequestID, httpx.Recover, observe.Trace(routePattern), observe.HTTPMetrics(routePattern), httpx.AccessLog,
+		httpx.SecurityHeaders, httpx.CORS(cfg.AllowedOrigins), httpx.Compress, httpx.BodyLimit(16<<10))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := db.Ping(r.Context()); err != nil {
@@ -170,7 +218,9 @@ func run() error {
 			supportHandler.Routes(r)
 		})
 		r.Group(func(r chi.Router) {
-			r.Use(httpx.NewLimiter(ctx, 300, 60).ByIP, verifier.Middleware)
+			r.Use(httpx.NewLimiter(ctx, 300, 60).ByIP, verifier.Middleware,
+				// After sign-in, so a key belongs to one account.
+				idempotency.Middleware(idem, idempotencyScope, httpx.Error))
 			deviceHandler.Routes(r)
 			pairingHandler.UserRoutes(r)
 			voiceHandler.Routes(r)
@@ -188,6 +238,29 @@ func run() error {
 	})
 
 	return platform.Serve(ctx, cfg.Addr, r)
+}
+
+// idempotencyScope ties an Idempotency-Key to the signed-in account.
+func idempotencyScope(r *http.Request) string {
+	user, err := authn.UserFrom(r.Context())
+	if err != nil {
+		return ""
+	}
+	return user.ID.String()
+}
+
+// jobCount reads one status's job count for a gauge. Scrapes are rare, and a
+// failed read reports zero instead of failing the scrape.
+func jobCount(ctx context.Context, q *jobs.Queue, status string) func() float64 {
+	return func() float64 {
+		readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		counts, err := q.Counts(readCtx)
+		if err != nil {
+			return 0
+		}
+		return float64(counts[status])
+	}
 }
 
 // routePattern names a request by the route it matched, for metrics.

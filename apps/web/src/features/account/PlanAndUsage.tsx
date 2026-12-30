@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { legal } from "@/features/legal/site";
 import { messageOf } from "@/shared/api";
+import { actionKeys } from "@/shared/idempotency";
+import { optimistic } from "@/shared/optimistic";
 import { supabase } from "@/shared/supabase/client";
 import { AppHeader } from "@/features/app-shell/AppHeader";
 import { Button, Notice } from "@/shared/ui/controls";
@@ -59,6 +61,9 @@ export function PlanAndUsage() {
   const [confirmStop, setConfirmStop] = useState(false);
   const [payProblem, setPayProblem] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // Repeating a payment or a cancellation after a lost answer must not do it twice.
+  const [checkoutKeys] = useState(actionKeys);
+  const [stopKeys] = useState(actionKeys);
 
   useEffect(() => {
     let stale = false;
@@ -98,8 +103,16 @@ export function PlanAndUsage() {
     setPayProblem(undefined);
     setNotice(undefined);
     setBusy(target.id);
+    const key = checkoutKeys.for(target.id);
     try {
-      const checkout = await startCheckout(target.id);
+      let checkout;
+      try {
+        checkout = await startCheckout(target.id, key);
+        checkoutKeys.settle(key);
+      } catch (error) {
+        checkoutKeys.settle(key, error);
+        throw error;
+      }
       const { data } = await supabase().auth.getUser();
       let proof;
       try {
@@ -140,15 +153,32 @@ export function PlanAndUsage() {
     setPayProblem(undefined);
     setNotice(undefined);
     setBusy("stop");
-    try {
-      await stopRenewing();
-      setAccount(await getAccount());
-      setConfirmStop(false);
-    } catch (error) {
-      setPayProblem(messageOf(error));
-    } finally {
-      setBusy(undefined);
+    const key = stopKeys.for();
+    const setCancelled = (cancelled: boolean) =>
+      setAccount((current) => (current?.paid ? { ...current, paid: { ...current.paid, cancelled } } : current));
+    // The plan reads as ending straight away. If the request fails, it goes
+    // back to renewing, with the question open again and the reason shown.
+    const outcome = await optimistic({
+      apply() {
+        setCancelled(true);
+        setConfirmStop(false);
+      },
+      run: () => stopRenewing(key),
+      rollback(error) {
+        setCancelled(false);
+        setConfirmStop(true);
+        setPayProblem(messageOf(error));
+      },
+    });
+    stopKeys.settle(key, outcome.ok ? undefined : outcome.error);
+    if (outcome.ok) {
+      try {
+        setAccount(await getAccount());
+      } catch {
+        // Renewal is stopped either way; what is shown already says so.
+      }
     }
+    setBusy(undefined);
   }
 
   return (
