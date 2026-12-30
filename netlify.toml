@@ -8,3 +8,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Runs the site as a Next.js app (server rendering, the sign-in proxy, redirects).
+# Without it Netlify uploads the build folder as plain files and every page is a 404.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
