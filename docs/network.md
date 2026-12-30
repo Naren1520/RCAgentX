@@ -180,7 +180,7 @@ flowchart LR
     mic["Browser microphone"] -->|"WebRTC audio"| lk["LiveKit"]
     lk -->|"audio"| vw["Voice worker"]
     vw -->|"speech to text, text to speech"| sarvam["Sarvam AI"]
-    vw -->|"text"| llm["Anthropic"]
+    vw -->|"text"| llm["Google Gemini, or the fallback provider"]
     vw -->|"prompts and results, WebSocket"| relay["Relay"]
     relay --> laptop["Laptop app"]
     vw -->|"spoken reply"| lk
@@ -199,7 +199,7 @@ When hosted voice is switched off or the plan's minutes are used up, the website
 | Razorpay Checkout | Browser | Payment window | Email for the receipt |
 | LiveKit | api, browser, voice worker | Rooms and audio | Room name, audio |
 | Sarvam AI | Voice worker | Speech | Call audio and reply text |
-| Anthropic | Voice worker | Voice assistant | Conversation text |
+| Google Gemini (xAI or Anthropic as fallback) | Voice worker, API | Voice assistant, support chat | Conversation text, support chat messages |
 | Sentry | api, relay, web, voice | Error reports | Error text, no bodies or tokens |
 
 ## 8. Trust zones and firewall rules

@@ -15,7 +15,8 @@ from typing import Any
 
 import sentry_sdk
 from livekit.agents import AgentServer, AgentSession, JobContext, JobProcess, cli
-from livekit.plugins import anthropic, sarvam, silero
+from livekit.agents import llm as agents_llm
+from livekit.plugins import anthropic, openai, sarvam, silero
 
 from rcagentx_voice import config
 from rcagentx_voice.agent import LaptopAgent
@@ -25,6 +26,19 @@ from rcagentx_voice.relay import RelayClient, RelayError
 AGENT_NAME = "rcagentx-voice"  # must match AgentName in apps/api/internal/voice
 
 log = logging.getLogger("rcagentx.voice")
+
+
+def _build_llm(providers: tuple[config.Provider, ...]) -> agents_llm.LLM:
+    """The model the assistant thinks with: the first provider, with the rest
+    standing by to take over when it fails or runs out of quota."""
+    built: list[agents_llm.LLM] = []
+    for p in providers:
+        if p.kind == "anthropic":
+            built.append(anthropic.LLM(model=p.model, api_key=p.api_key, effort=p.effort))
+        else:
+            built.append(openai.LLM(model=p.model, api_key=p.api_key, base_url=p.base_url))
+    log.info("language models, in order: %s", ", ".join(f"{p.name} ({p.model})" for p in providers))
+    return built[0] if len(built) == 1 else agents_llm.FallbackAdapter(built)
 
 
 def _load_dotenv(path: Path) -> None:
@@ -39,7 +53,10 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+# This folder's .env first, then the one at the top of the repository, so
+# keys can live in either place. Neither overrides the real environment.
 _load_dotenv(Path(__file__).with_name(".env"))
+_load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 # Error reports are off unless SENTRY_DSN is set. Nothing said on a call is
 # attached: no request data, no local variables, and logs are not forwarded.
@@ -96,7 +113,7 @@ async def entrypoint(ctx: JobContext) -> None:
 
     session = AgentSession(
         stt=sarvam.STT(language=cfg.sarvam_language),
-        llm=anthropic.LLM(model=cfg.llm_model, effort=cfg.llm_effort),
+        llm=_build_llm(cfg.providers),
         tts=sarvam.TTS(**tts_options),
         vad=ctx.proc.userdata["vad"],
     )

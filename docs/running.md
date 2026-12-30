@@ -209,11 +209,11 @@ Experimental means the agent was added from its documentation and tested against
 
 ## 7. Voice calls (optional)
 
-Without this, the Call button uses the free voice mode built into the browser. For hosted calls you need a Sarvam API key and an Anthropic API key.
+Without this, the Call button uses the free voice mode built into the browser. For hosted calls you need a Sarvam API key and a language model key: Gemini, a fallback provider such as Grok, or Claude (section 9 lists them).
 
 ```mermaid
 flowchart LR
-    k["Get Sarvam and Anthropic keys"] --> e["Fill in the LIVEKIT_ lines and VOICE_GRANT_SECRET in .env"]
+    k["Get Sarvam and language model keys"] --> e["Fill in the LIVEKIT_ lines and VOICE_GRANT_SECRET in .env"]
     e --> l["Start the LiveKit server in Docker"]
     l --> v["Create the Python environment"]
     v --> f["Fill in apps/voice/.env"]
@@ -234,7 +234,7 @@ Set up the worker once:
 cd apps/voice; python -m venv .venv; .venv\Scripts\pip install -r requirements.txt; Copy-Item .env.example .env
 ```
 
-Put your Sarvam and Anthropic keys, the same LiveKit values and the same `VOICE_GRANT_SECRET` into `apps/voice/.env`. Then start it:
+Put your Sarvam key, a language model key, the same LiveKit values and the same `VOICE_GRANT_SECRET` into `apps/voice/.env`. The worker also reads the `.env` at the top of the repository, so a line that is already there need not be repeated. Then start it:
 
 ```powershell
 cd apps/voice; .venv\Scripts\python main.py dev
@@ -257,13 +257,22 @@ Invoices are issued for every payment. Who the seller is and what tax applies ar
 
 ## 9. Support chat (optional)
 
-The Contact page has an assistant that answers questions about the product. It is switched off, and the page shows only its contact form, until the API has a Claude key.
+The Contact page has an assistant that answers questions about the product. It is switched off, and the page shows only its contact form, until the API has a language model key. The voice assistant uses the same keys.
+
+Gemini is asked first. If it fails, is out of quota or answers in the wrong shape, the fallback provider is asked, then Claude. Only the providers that have a key are used.
 
 | Setting in `.env` | Meaning |
 |---|---|
-| `ANTHROPIC_API_KEY` | A key from the Claude Console. Empty switches the chat off |
+| `GEMINI_API_KEY` | A key from Google AI Studio (https://aistudio.google.com/apikey) |
+| `GEMINI_MODEL` | Which Gemini model answers. Empty means `gemini-flash-lite-latest` |
+| `FALLBACK_LLM_API_KEY` | A key for the fallback provider. The default provider is xAI's Grok (https://console.x.ai) |
+| `FALLBACK_LLM_BASE_URL` | The fallback's chat-completions address. Empty means `https://api.x.ai/v1`. Must be `https://` |
+| `FALLBACK_LLM_MODEL` | The fallback's model. Empty means `grok-4.7` |
+| `ANTHROPIC_API_KEY` | A key from the Claude Console (optional, asked last) |
 | `SUPPORT_MODEL` | Which Claude model answers. Empty means `claude-opus-5-6` |
 | `SUPPORT_DAILY_ANSWERS` | The most answers written in 24 hours across all visitors. Default 1000 |
+
+With all three keys empty the chat is off. On Gemini's free tier Google may use what is sent to improve its products; use a paid key before real visitors use the chat.
 
 Restart the API after changing these. What the assistant knows is the file `apps/api/internal/support/knowledge.md`; edit it when the product changes. Chats are read and deleted in the admin application under "Support chats".
 

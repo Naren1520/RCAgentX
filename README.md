@@ -7,7 +7,7 @@ Reach the coding agents running on your laptop from your phone. Start an agent s
 - **Backend:** Go (API, WebSocket relay)
 - **Laptop app:** Go, Wails (native window, tray icon), OS password vault
 - **Website:** Next.js, React, TypeScript, Tailwind CSS
-- **Voice calls:** Python, LiveKit Agents, Sarvam (speech), Claude
+- **Voice calls:** Python, LiveKit Agents, Sarvam (speech), Gemini with a fallback model
 - **Database and auth:** Supabase (Postgres, Supabase Auth)
 
 ## Run locally
@@ -32,7 +32,7 @@ RCAGENTX_SKIP_INSTALL=1 bin/RCAgentX.exe
 
 The website runs at http://localhost:3000. Account emails sent locally land in the test inbox at http://127.0.0.1:54324.
 
-Voice calls (optional) also need Python 3.11+, a Sarvam API key and an Anthropic API key. Fill in the `LIVEKIT_*` and `VOICE_GRANT_SECRET` lines in `.env` first.
+Voice calls (optional) also need Python 3.11+, a Sarvam API key and a Gemini API key (a fallback provider such as Grok is optional). Fill in the `LIVEKIT_*` and `VOICE_GRANT_SECRET` lines in `.env` first.
 
 ```sh
 docker run -d -p 7880:7880 -p 7881:7881 -p 7882:7882/udp livekit/livekit-server --dev --bind 0.0.0.0 --node-ip 127.0.0.1

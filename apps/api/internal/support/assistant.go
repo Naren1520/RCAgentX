@@ -33,7 +33,7 @@ type Assistant interface {
 }
 
 const (
-	// DefaultModel is used when SUPPORT_MODEL is not set.
+	// DefaultModel is the Claude model used when SUPPORT_MODEL is not set.
 	DefaultModel = "claude-opus-5-6"
 
 	replyTimeout  = 45 * time.Second
@@ -159,14 +159,16 @@ func cleanReply(s string) string {
 	return s
 }
 
-// toMessages lays earlier turns out the way the model needs them: starting
+// mergedTurn is one message as a model is sent it.
+type mergedTurn struct {
+	role string
+	text string
+}
+
+// mergeTurns lays earlier turns out the way a model needs them: starting
 // with the visitor, strictly alternating, and ending with the visitor.
-func toMessages(turns []Turn) []anthropic.MessageParam {
-	type merged struct {
-		role string
-		text string
-	}
-	var list []merged
+func mergeTurns(turns []Turn) []mergedTurn {
+	var list []mergedTurn
 	for _, t := range turns {
 		if strings.TrimSpace(t.Text) == "" {
 			continue
@@ -178,11 +180,16 @@ func toMessages(turns []Turn) []anthropic.MessageParam {
 			list[n-1].text += "\n\n" + t.Text
 			continue
 		}
-		list = append(list, merged{t.Role, t.Text})
+		list = append(list, mergedTurn{t.Role, t.Text})
 	}
 	for len(list) > 0 && list[len(list)-1].role != roleVisitor {
 		list = list[:len(list)-1]
 	}
+	return list
+}
+
+func toMessages(turns []Turn) []anthropic.MessageParam {
+	list := mergeTurns(turns)
 	out := make([]anthropic.MessageParam, 0, len(list))
 	for _, m := range list {
 		block := anthropic.NewTextBlock(m.text)

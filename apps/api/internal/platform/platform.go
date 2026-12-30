@@ -41,8 +41,15 @@ type Config struct {
 
 	// The support chat is optional: without a key the Contact page shows
 	// only its form.
-	AnthropicKey string
-	SupportModel string
+	// The support assistant asks Gemini first, then the fallback provider,
+	// then Claude, using whichever of them has a key.
+	GeminiKey     string
+	GeminiModel   string
+	FallbackKey   string
+	FallbackURL   string
+	FallbackModel string
+	AnthropicKey  string
+	SupportModel  string
 	// SupportDailyAnswers caps the answers written in 24 hours, and so the cost.
 	SupportDailyAnswers int
 	// SupportAPIURL is only for testing against a stand-in on this machine.
@@ -76,6 +83,11 @@ func LoadConfig() (Config, error) {
 		RazorpayWebhookSecret: r.Optional("RAZORPAY_WEBHOOK_SECRET", ""),
 		RazorpayAPIURL:        r.Optional("RAZORPAY_API_URL", ""),
 
+		GeminiKey:     r.Optional("GEMINI_API_KEY", ""),
+		GeminiModel:   r.Optional("GEMINI_MODEL", ""),
+		FallbackKey:   r.Optional("FALLBACK_LLM_API_KEY", ""),
+		FallbackURL:   r.Optional("FALLBACK_LLM_BASE_URL", ""),
+		FallbackModel: r.Optional("FALLBACK_LLM_MODEL", ""),
 		AnthropicKey:  r.Optional("ANTHROPIC_API_KEY", ""),
 		SupportModel:  r.Optional("SUPPORT_MODEL", ""),
 		SupportAPIURL: r.Optional("SUPPORT_API_URL", ""),
@@ -92,6 +104,10 @@ func LoadConfig() (Config, error) {
 	// provider itself or a test stand-in here.
 	if u := cfg.SupportAPIURL; u != "" && !strings.HasPrefix(u, "http://localhost:") && !strings.HasPrefix(u, "http://127.0.0.1:") {
 		return Config{}, errors.New("SUPPORT_API_URL may only point at a test stand-in on this machine; leave it empty to use the model provider")
+	}
+	// The fallback key and visitors' messages go to this address.
+	if u := cfg.FallbackURL; u != "" && !strings.HasPrefix(u, "https://") {
+		return Config{}, errors.New("FALLBACK_LLM_BASE_URL must start with https://")
 	}
 	cfg.AllowedOrigins = r.List("ALLOWED_ORIGINS", cfg.WebURL)
 	if v := r.Optional("TRUSTED_PROXIES", ""); v != "" {

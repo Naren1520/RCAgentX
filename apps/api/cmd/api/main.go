@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/go-chi/chi/v5"
@@ -112,11 +113,30 @@ func run() error {
 	}
 	voiceHandler := voice.NewHandler(voice.NewService(voiceCfg, signer, deviceSvc, billingSvc, voice.NewRooms(voiceCfg)), httpx.NewLimiter(ctx, 6, 3))
 
-	var assistant support.Assistant
+	// Asked in this order; a provider that fails hands over to the next.
+	var providers support.Chain
+	if cfg.GeminiKey != "" {
+		model := cmp.Or(cfg.GeminiModel, support.DefaultGeminiModel)
+		providers = append(providers, support.Provider{Name: "gemini", Assistant: support.NewCompat("gemini", support.GeminiBaseURL, cfg.GeminiKey, model)})
+	}
+	if cfg.FallbackKey != "" {
+		url := cmp.Or(cfg.FallbackURL, support.DefaultFallbackBaseURL)
+		model := cmp.Or(cfg.FallbackModel, support.DefaultFallbackModel)
+		providers = append(providers, support.Provider{Name: "fallback", Assistant: support.NewCompat("fallback", url, cfg.FallbackKey, model)})
+	}
 	if cfg.AnthropicKey != "" {
-		assistant = support.NewClaude(cfg.AnthropicKey, cfg.SupportModel, cfg.SupportAPIURL)
+		providers = append(providers, support.Provider{Name: "claude", Assistant: support.NewClaude(cfg.AnthropicKey, cfg.SupportModel, cfg.SupportAPIURL)})
+	}
+	var assistant support.Assistant
+	if len(providers) > 0 {
+		assistant = providers
+		names := make([]string, len(providers))
+		for i, p := range providers {
+			names[i] = p.Name
+		}
+		slog.Info("support chat on", "providers", strings.Join(names, ", "))
 	} else {
-		slog.Info("support chat disabled: ANTHROPIC_API_KEY is not set")
+		slog.Info("support chat disabled: none of GEMINI_API_KEY, FALLBACK_LLM_API_KEY or ANTHROPIC_API_KEY is set")
 	}
 	supportSvc := support.NewService(db, assistant, cfg.SupportDailyAnswers)
 	// From one address: three new chats at once and six more an hour; ten

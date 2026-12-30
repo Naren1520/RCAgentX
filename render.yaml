@@ -39,7 +39,12 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
-      # Support chat on the Contact page. Without the key the page shows only its form.
+      # Support chat on the Contact page. Gemini is asked first, then the
+      # fallback, then Claude. With no key the page shows only its form.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FALLBACK_LLM_API_KEY
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
 

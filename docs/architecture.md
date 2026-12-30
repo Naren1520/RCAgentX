@@ -34,7 +34,7 @@ flowchart LR
     razorpay["Razorpay<br/>payments"]
     livekit["LiveKit<br/>call audio"]
     sarvam["Sarvam AI<br/>speech to text, text to speech"]
-    anthropic["Anthropic<br/>voice assistant model"]
+    anthropic["Google Gemini, with a fallback provider<br/>voice and support assistant model"]
 
     person -->|"HTTPS, WebSocket"| cloud
     laptop -->|"outbound WebSocket"| cloud

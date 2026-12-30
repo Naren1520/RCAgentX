@@ -5,7 +5,7 @@ const processors = [
   { name: "Supabase", does: "Stores accounts and the list of paired laptops, and sends account emails." },
   { name: "LiveKit", does: "Carries the audio of a voice call between your browser and our voice assistant." },
   { name: "Sarvam AI", does: "Turns your speech into text and the assistant's replies into speech during a call." },
-  { name: "Anthropic", does: "Runs the Claude model that decides what the voice assistant says and does, and that writes the answers of the support assistant on the Contact page." },
+  { name: "Google", does: "Runs the Gemini model that decides what the voice assistant says and does, and that writes the answers of the support assistant on the Contact page. When Google's service is unavailable, xAI or Anthropic does the same job in its place." },
   { name: "Razorpay", does: "Takes payment when you pay for a plan." },
   { name: "Sentry", does: "Receives reports when our software fails, so we can fix it." },
 ];
@@ -94,9 +94,9 @@ export function Privacy() {
       <Section title="Voice calls">
         <p>
           A voice call cannot work without sending what is said to other companies while the call is on. During a call,
-          your audio goes to LiveKit and Sarvam AI, and the text of the conversation goes to Anthropic. When you ask
+          your audio goes to LiveKit and Sarvam AI, and the text of the conversation goes to Google. When you ask
           about your work, the assistant reads parts of your agent transcripts from your laptop, and those parts go to
-          Anthropic too so it can answer. Each company handles that data under its own terms and may keep it for a
+          Google too so it can answer. If Google&apos;s service is unavailable, xAI or Anthropic receives that text instead. Each company handles that data under its own terms and may keep it for a
           limited time. If you do not want this, do not start a call. Everything else works without it.
         </p>
         <p>
