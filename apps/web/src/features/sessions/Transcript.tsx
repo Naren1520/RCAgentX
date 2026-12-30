@@ -1,5 +1,6 @@
 "use client";
 
+import { Bone, Skeleton } from "@/shared/ui/skeleton";
 import { useEffect, useRef } from "react";
 import type { SessionEvent } from "@/shared/protocol";
 
@@ -47,6 +48,14 @@ export function Transcript({ events, working, waiting }: { events: SessionEvent[
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6" aria-live="polite">
+      {events.length === 0 && !working && (
+        <Skeleton what="this conversation" className="flex flex-col gap-4">
+          <Bone className="ml-auto h-10 w-3/5" />
+          <Bone className="h-4 w-4/5" />
+          <Bone className="h-4 w-2/3" />
+          <Bone className="h-4 w-1/2" />
+        </Skeleton>
+      )}
       <ol className="flex flex-col gap-4">
         {events.map((event) => (
           <Entry key={event.seq} event={event} />

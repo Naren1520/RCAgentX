@@ -1,5 +1,6 @@
 "use client";
 
+import { CardSkeleton } from "@/shared/ui/skeleton";
 import { useEffect, useState } from "react";
 
 import { chatEnabled } from "@/features/support/api";
@@ -31,7 +32,7 @@ export function ContactPanel({ to }: { to: string }) {
   }, []);
 
   if (chat === null) {
-    return <div className="border border-ink bg-paper p-7 text-moss">Loading…</div>;
+    return <CardSkeleton what="the contact options" />;
   }
   if (!chat) {
     return <ContactForm to={to} />;

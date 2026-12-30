@@ -1,5 +1,6 @@
 "use client";
 
+import { Bone, Skeleton } from "@/shared/ui/skeleton";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { messageOf } from "@/shared/api";
@@ -7,7 +8,7 @@ import { Notice } from "@/shared/ui/controls";
 import { listInvoices, type Invoice } from "./api";
 import { amount, invoiceDate } from "./format";
 
-/** The person's invoices, newest first. Shows nothing until there is at least one. */
+/** The person's invoices, newest first. */
 export function InvoiceList({ refreshKey }: { refreshKey: unknown }) {
   const [invoices, setInvoices] = useState<Invoice[]>();
   const [problem, setProblem] = useState<string>();
@@ -36,7 +37,35 @@ export function InvoiceList({ refreshKey }: { refreshKey: unknown }) {
       </section>
     );
   }
-  if (!invoices || invoices.length === 0) return null;
+  if (!invoices) {
+    return (
+      <section className="mt-12">
+        <h2 className="text-2xl">Invoices</h2>
+        <Skeleton what="your invoices" className="mt-3 border-t border-line">
+          {[0, 1].map((i) => (
+            <div key={i} className="flex items-center justify-between gap-4 border-b border-line py-3">
+              <div className="flex-1">
+                <Bone className="h-4 w-32" />
+                <Bone className="mt-2 h-3 w-1/2" />
+              </div>
+              <Bone className="h-4 w-16" />
+            </div>
+          ))}
+        </Skeleton>
+      </section>
+    );
+  }
+  if (invoices.length === 0) {
+    return (
+      <section className="mt-12">
+        <h2 className="text-2xl">Invoices</h2>
+        <div className="mt-3 border border-dashed border-moss px-5 py-6">
+          <p className="font-semibold">No invoices yet</p>
+          <p className="mt-1 text-sm text-moss">One is issued each time you pay for a plan, and it will be listed here.</p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="mt-12">

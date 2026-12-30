@@ -1,3 +1,4 @@
+import { CardSkeleton } from "@/shared/ui/skeleton";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -18,7 +19,7 @@ export default function Page() {
           Install the RCAgentX app on the laptop and choose Sign in. It opens this page for you, or shows a code to type
           here. <Link href="/download" className="font-semibold text-ink underline underline-offset-4">Get the app</Link>
         </p>
-        <Suspense fallback={<p className="text-moss">Loading…</p>}>
+        <Suspense fallback={<CardSkeleton what="the pairing form" lines={2} />}>
           <PairForm />
         </Suspense>
       </main>

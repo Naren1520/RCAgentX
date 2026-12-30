@@ -1,5 +1,6 @@
 "use client";
 
+import { Bone, ListSkeleton, Skeleton } from "@/shared/ui/skeleton";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -368,7 +369,7 @@ export function Workspace() {
               </Button>
             </div>
           )}
-          {!devices && !devicesError && <p className="px-4 text-sm text-moss">Loading…</p>}
+          {!devices && !devicesError && <ListSkeleton what="your laptops" />}
           <ul className="flex-1 overflow-y-auto">
             {devices?.map((d) => {
               const on = online.has(d.id);
@@ -452,6 +453,13 @@ export function Workspace() {
                   )}
                 </div>
               )}
+              {deviceOnline && !info && <ListSkeleton what="this laptop's sessions" />}
+              {info && sessions.length === 0 && (
+                <div className="mx-4 border border-dashed border-moss px-4 py-5">
+                  <p className="font-semibold">No sessions yet</p>
+                  <p className="mt-1 text-sm text-moss">Start one with New session and it will be listed here.</p>
+                </div>
+              )}
               <ul className="flex-1 overflow-y-auto">
                 {sessions.map((s) => (
                   <li key={s.id}>
@@ -507,7 +515,13 @@ export function Workspace() {
 
         {/* Conversation */}
         <section className={`${show("chat")} min-w-0 flex-1 flex-col bg-paper`} aria-label="Conversation">
-          {!device ? (
+          {!devices && !devicesError ? (
+            <Skeleton what="your laptops" className="m-auto w-full max-w-md p-6">
+              <Bone className="h-9 w-3/5" />
+              <Bone className="mt-5 h-4 w-full" />
+              <Bone className="mt-3 h-4 w-4/5" />
+            </Skeleton>
+          ) : !device ? (
             <div className="m-auto max-w-md p-6">
               <h2 className="text-3xl">Choose a laptop</h2>
               <p className="mt-3 text-lg text-moss">

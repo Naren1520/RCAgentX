@@ -1,5 +1,6 @@
 "use client";
 
+import { CardSkeleton } from "@/shared/ui/skeleton";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
@@ -121,7 +122,7 @@ export function SupportChat({ onNeedForm }: { onNeedForm: (visitor: Visitor) => 
   }
 
   if (loading) {
-    return <div className="border border-ink bg-paper p-7 text-moss">Opening the chat…</div>;
+    return <CardSkeleton what="the chat" />;
   }
 
   if (!chat) {

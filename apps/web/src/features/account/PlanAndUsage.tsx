@@ -1,5 +1,6 @@
 "use client";
 
+import { Bone, Skeleton } from "@/shared/ui/skeleton";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { legal } from "@/features/legal/site";
@@ -168,7 +169,27 @@ export function PlanAndUsage() {
             </div>
           </div>
         )}
-        {!account && !problem && <p className="mt-6 text-moss">Loading your plan…</p>}
+        {!account && !problem && (
+          <Skeleton what="your plan" className="mt-10 border border-line bg-paper p-5 sm:p-7">
+            <div className="flex items-end justify-between gap-4">
+              <div className="flex-1">
+                <Bone className="h-3 w-20" />
+                <Bone className="mt-2 h-8 w-32" />
+              </div>
+              <Bone className="h-7 w-24" />
+            </div>
+            <Bone className="mt-4 h-4 w-2/3" />
+            <div className="mt-7 grid gap-x-10 gap-y-7 border-t border-line pt-6 md:grid-cols-2">
+              {[0, 1].map((i) => (
+                <div key={i}>
+                  <Bone className="h-4 w-1/3" />
+                  <Bone className="mt-3 h-3 w-full" />
+                  <Bone className="mt-3 h-3 w-1/2" />
+                </div>
+              ))}
+            </div>
+          </Skeleton>
+        )}
 
         {account && plan && (
           <>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Bone, Skeleton } from "@/shared/ui/skeleton";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -62,7 +63,24 @@ export function InvoiceView() {
           </Link>
         </p>
         {problem && <Notice tone="error">{problem}</Notice>}
-        {!invoice && !problem && <p className="text-moss">Loading the invoice…</p>}
+        {!invoice && !problem && (
+          <Skeleton what="the invoice" className="border border-line bg-paper p-6 sm:p-8">
+            <div className="flex items-start justify-between gap-4 border-b border-line pb-5">
+              <Bone className="h-7 w-32" />
+              <div className="w-32">
+                <Bone className="h-4 w-full" />
+                <Bone className="mt-2 h-4 w-2/3" />
+              </div>
+            </div>
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex justify-between gap-4 border-b border-line py-3">
+                <Bone className={`h-4 ${i % 2 ? "w-1/3" : "w-1/2"}`} />
+                <Bone className="h-4 w-16" />
+              </div>
+            ))}
+            <Bone className="mt-5 ml-auto h-6 w-28" />
+          </Skeleton>
+        )}
 
         {invoice && (
           <>
