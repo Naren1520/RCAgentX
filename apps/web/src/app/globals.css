@@ -159,3 +159,76 @@ h3 {
     animation-range: entry 0% cover 42%;
   }
 }
+
+/*
+ * Movement tied to the scroll position: it runs forwards as you scroll down
+ * and backwards as you scroll up, instead of playing once. Each rule animates
+ * one of translate / rotate / scale, so it adds to an element's own transform.
+ * Browsers without scroll timelines, and reduced motion, get the still page.
+ */
+@keyframes sx-slide {
+  from {
+    translate: var(--sx-x, -30vw) var(--sx-y, 0);
+  }
+}
+@keyframes sx-rise {
+  from {
+    translate: 0 var(--sx-distance, 4rem);
+  }
+}
+@keyframes sx-zoom {
+  from {
+    scale: var(--sx-scale, 0.8);
+  }
+}
+@keyframes sx-spin {
+  from {
+    rotate: -160deg;
+  }
+  to {
+    rotate: 160deg;
+  }
+}
+@keyframes sx-sink {
+  to {
+    translate: 0 var(--sx-distance, 6rem);
+  }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .sx {
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: view();
+      animation-range: var(--sx-start, entry 0%) var(--sx-end, cover 42%);
+    }
+    .sx-from-left {
+      animation-name: sx-slide;
+      animation-timing-function: ease-out;
+    }
+    .sx-from-right {
+      --sx-x: 30vw;
+      animation-name: sx-slide;
+      animation-timing-function: ease-out;
+    }
+    .sx-rise {
+      animation-name: sx-rise;
+      animation-timing-function: ease-out;
+    }
+    .sx-zoom {
+      animation-name: sx-zoom;
+    }
+    /* Turns the whole time it is on screen. */
+    .sx-spin {
+      --sx-start: cover 0%;
+      --sx-end: cover 100%;
+      animation-name: sx-spin;
+    }
+    /* Falls behind the page as the top of it scrolls away. */
+    .sx-sink {
+      animation-name: sx-sink;
+      animation-timeline: scroll();
+      animation-range: 0 100vh;
+    }
+  }
+}

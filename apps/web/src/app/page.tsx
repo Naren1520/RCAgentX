@@ -1,5 +1,7 @@
 import { AuthSwitch } from "@/features/site/AuthSwitch";
-import { agents, modes, questions, steps } from "@/features/landing/content";
+import { BigLine } from "@/features/landing/BigLine";
+import { modes, questions, steps } from "@/features/landing/content";
+import { Hub } from "@/features/landing/Hub";
 import { HeroArt } from "@/features/landing/HeroArt";
 import { Showcase } from "@/features/landing/Showcase";
 import { PageShell } from "@/features/site/PageShell";
@@ -59,37 +61,33 @@ export default function Home() {
           </div>
           <p className="mt-4 text-sm text-moss">Free plan to start. The laptop app runs on Windows, macOS and Linux.</p>
           </div>
-          <HeroArt />
+          <div className="sx sx-sink">
+            <HeroArt />
+          </div>
         </div>
         <div className="mt-14 text-center">
           <Showcase />
         </div>
       </section>
 
-      <section aria-labelledby="agents-title" className="bg-ink text-paper">
-        <Reveal className={`${wrap} py-12 text-center`}>
-          <h2 id="agents-title" className="text-2xl">
-            Works with the agents you already run
-          </h2>
-          <ul className="mt-6 flex flex-wrap justify-center gap-2 text-sm">
-            {agents.ready.map((name) => (
-              <li key={name} className="rounded-full bg-signal px-4 py-2 font-semibold text-ink">
-                {name}
-              </li>
-            ))}
-            {agents.experimental.map((name) => (
-              <li key={name} className="rounded-full border border-moss px-4 py-2 text-line">
-                {name}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-5 text-sm text-line">Claude Code is fully supported. The others are experimental.</p>
-        </Reveal>
+      <section aria-labelledby="hub-title" className="border-b border-line">
+        <div className={`${wrap} py-16 md:py-24`}>
+          <Reveal className="text-center">
+            <h2 id="hub-title" className={`sx sx-zoom ${heading}`}>
+              One app in the middle of it all
+            </h2>
+            <p className="mx-auto mt-4 mb-12 max-w-[58ch] text-moss">
+              The agents you already run on one side, your phone on the other. Claude Code is fully supported; the
+              others are experimental.
+            </p>
+          </Reveal>
+          <Hub />
+        </div>
       </section>
 
       <section aria-labelledby="steps-title" className={`${wrap} py-16 md:py-24`}>
         <Reveal>
-          <h2 id="steps-title" className={`${heading} text-center`}>
+          <h2 id="steps-title" className={`sx sx-zoom ${heading} text-center`}>
             Three steps, about two minutes
           </h2>
         </Reveal>
@@ -112,10 +110,12 @@ export default function Home() {
         </ol>
       </section>
 
-      <section aria-labelledby="modes-title" className="border-y border-line bg-paper">
+      <BigLine />
+
+      <section aria-labelledby="modes-title" className="border-b border-line bg-stone">
         <div className={`${wrap} py-16 md:py-24`}>
           <Reveal className="text-center">
-            <h2 id="modes-title" className={heading}>
+            <h2 id="modes-title" className={`sx sx-zoom ${heading}`}>
               You decide how much an agent may do
             </h2>
             <p className="mx-auto mt-4 max-w-[58ch] text-moss">
@@ -125,7 +125,7 @@ export default function Home() {
           </Reveal>
           <ul className="mt-12 grid gap-5 md:grid-cols-3">
             {modes.map((mode, i) => (
-              <Reveal as="li" key={mode.name} delay={i * 100} className="flex flex-col border-2 border-ink bg-stone p-6">
+              <Reveal as="li" key={mode.name} delay={i * 100} className="flex flex-col border-2 border-ink bg-paper p-6">
                 <h3 className="text-2xl">{mode.name}</h3>
                 <p className="mt-1 text-sm text-moss">{mode.note}</p>
                 <p className="mt-4 mb-6 text-moss">{mode.body}</p>
