@@ -73,6 +73,8 @@ export default function Home() {
           </div>
         </section>
 
+        <ScrollType />
+
         <section aria-labelledby="hub-title" className="border-b border-line">
           <div className={`${wrap} py-16 md:py-24`}>
             <Reveal className="text-center">
