@@ -10,7 +10,7 @@ export default function Page() {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-b border-line px-5 py-4">
-        <Wordmark href="/app" />
+        <Wordmark />
       </header>
       <main className="mx-auto w-full max-w-md flex-1 px-5 py-12 sm:py-20">
         <h1 className="text-3xl">Connect a laptop</h1>

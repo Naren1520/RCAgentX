@@ -1,3 +1,4 @@
+import { AuthSwitch } from "@/features/site/AuthSwitch";
 import { agents, modes, questions, steps } from "@/features/landing/content";
 import { HeroArt } from "@/features/landing/HeroArt";
 import { Showcase } from "@/features/landing/Showcase";
@@ -40,9 +41,18 @@ export default function Home() {
             the next task, from wherever you went.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3 lg:justify-start">
-            <LinkButton href="/signup" variant="signal">
-              Create an account
-            </LinkButton>
+            <AuthSwitch
+              signedOut={
+                <LinkButton href="/signup" variant="signal">
+                  Create an account
+                </LinkButton>
+              }
+              signedIn={
+                <LinkButton href="/app" variant="signal">
+                  Open your laptops
+                </LinkButton>
+              }
+            />
             <LinkButton href="/download" variant="quiet">
               Get the laptop app
             </LinkButton>
@@ -187,7 +197,10 @@ export default function Home() {
             Leave the laptop running. Take the work with you.
           </h2>
           <div className="flex flex-wrap justify-center gap-3">
-            <LinkButton href="/signup">Create an account</LinkButton>
+            <AuthSwitch
+              signedOut={<LinkButton href="/signup">Create an account</LinkButton>}
+              signedIn={<LinkButton href="/app">Open your laptops</LinkButton>}
+            />
             <LinkButton href="/download" variant="quiet">
               Get the laptop app
             </LinkButton>

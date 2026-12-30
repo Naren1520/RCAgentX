@@ -45,7 +45,7 @@ export function AppHeader({ children }: { children?: ReactNode }) {
   return (
     <header className="flex items-stretch justify-between gap-3 bg-ink px-4 text-paper sm:px-6 print:hidden">
       <div className="flex min-w-0 items-stretch gap-3 sm:gap-8">
-        <Link href="/app" className="flex items-center gap-2 py-3 font-display text-lg font-bold tracking-tight">
+        <Link href="/" className="flex items-center gap-2 py-3 font-display text-lg font-bold tracking-tight">
           <Logo />
           <span className="max-sm:sr-only">RCAgentX</span>
         </Link>

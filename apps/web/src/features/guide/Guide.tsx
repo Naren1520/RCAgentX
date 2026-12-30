@@ -1,3 +1,4 @@
+import { AuthSwitch } from "@/features/site/AuthSwitch";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -106,7 +107,10 @@ export function Guide() {
         <Reveal from="zoom" className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-5 py-14 sm:px-8 md:flex-row md:items-center md:justify-between">
           <h2 className="max-w-[22ch] text-3xl sm:text-4xl">Ready to try it?</h2>
           <div className="flex flex-wrap gap-3">
-            <LinkButton href="/signup">Create an account</LinkButton>
+            <AuthSwitch
+              signedOut={<LinkButton href="/signup">Create an account</LinkButton>}
+              signedIn={<LinkButton href="/app">Open your laptops</LinkButton>}
+            />
             <LinkButton href="/docs" variant="quiet">
               Read the documentation
             </LinkButton>
