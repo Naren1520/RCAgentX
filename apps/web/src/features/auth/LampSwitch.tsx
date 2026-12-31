@@ -8,7 +8,7 @@ const signal = "var(--color-signal)";
 
 const MAX_PULL = 36;
 
-export function LampSwitch({ busy }: { busy: boolean }) {
+export function LampSwitch({ busy, label = "Pull to sign in", busyLabel = "Signing in…" }: { busy: boolean; label?: string; busyLabel?: string }) {
   const from = useRef<number | null>(null);
   const [pull, setPull] = useState(0);
   const [pulled, setPulled] = useState(false);
@@ -66,7 +66,7 @@ export function LampSwitch({ busy }: { busy: boolean }) {
           <circle cx="92" cy="174" r="10" fill={signal} stroke={ink} strokeWidth="4" />
         </g>
       </svg>
-      <span className="mt-3 font-semibold">{busy ? "Signing in…" : "Pull to sign in"}</span>
+      <span className="mt-3 font-semibold">{busy ? busyLabel : label}</span>
     </button>
   );
 }

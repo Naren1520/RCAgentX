@@ -21,6 +21,26 @@ function LinkProblem() {
   return <Notice tone="error">That link has expired or was already used. Sign in, or request a new one.</Notice>;
 }
 
+/** The eye inside a password box. */
+function EyeToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Show password"
+      aria-pressed={shown}
+      onClick={onToggle}
+      className="flex w-11 cursor-pointer items-center justify-center rounded-control text-moss hover:text-ink"
+    >
+      {/* An open eye; a line through it while the password is showing. */}
+      <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+        <circle cx="12" cy="12" r="3" />
+        {shown ? <path d="M4 4l16 16" /> : null}
+      </svg>
+    </button>
+  );
+}
+
 export function LoginForm() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -65,26 +85,12 @@ export function LoginForm() {
           <LinkProblem />
         </Suspense>
       )}
-      <Field id="email" name="email" type="email" label="Email" autoComplete="email" error={errors.email} required />
+      <Field id="email" name="email" type="email" label="Email" autoComplete="email" error={errors.email} placeholder="you@example.com" required />
       <Field id="password" name="password" type={shown ? "text" : "password"} label="Password" autoComplete="current-password"
         error={errors.password}
+        placeholder="Enter your password"
         required
-        trailing={
-          <button
-            type="button"
-            aria-label="Show password"
-            aria-pressed={shown}
-            onClick={() => setShown((v) => !v)}
-            className="flex w-11 cursor-pointer items-center justify-center rounded-control text-moss hover:text-ink"
-          >
-            {/* An open eye; a line through it while the password is showing. */}
-            <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
-              <circle cx="12" cy="12" r="3" />
-              {shown ? <path d="M4 4l16 16" /> : null}
-            </svg>
-          </button>
-        }
+        trailing={<EyeToggle shown={shown} onToggle={() => setShown((v) => !v)} />}
       />
       <p className="text-sm text-moss">
         <Link href="/forgot-password" className="underline underline-offset-4 hover:text-ink">
@@ -104,6 +110,7 @@ export function SignupForm() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [sentTo, setSentTo] = useState<string>();
   const [resent, setResent] = useState(false);
+  const [shown, setShown] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,22 +178,22 @@ export function SignupForm() {
   }
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-1 flex-col gap-5">
       {problem && <Notice tone="error">{problem}</Notice>}
-      <Field id="email" name="email" type="email" label="Email" autoComplete="email" error={errors.email} required />
+      <Field id="email" name="email" type="email" label="Email" autoComplete="email" error={errors.email} required placeholder="you@example.com" />
       <Field
         id="password"
         name="password"
-        type="password"
+        type={shown ? "text" : "password"}
+        trailing={<EyeToggle shown={shown} onToggle={() => setShown((v) => !v)} />}
         label="Password"
+        placeholder="Enter your password"
         autoComplete="new-password"
         hint={`At least ${MIN_PASSWORD} characters. A long phrase works well.`}
         error={errors.password}
         required
       />
-      <Button type="submit" busy={busy}>
-        {busy ? "Creating account…" : "Create account"}
-      </Button>
       <p className="text-sm text-moss">
         By creating an account you agree to the{" "}
         <Link href="/terms" className="underline underline-offset-4 hover:text-ink">
@@ -198,6 +205,8 @@ export function SignupForm() {
         </Link>
         .
       </p>
+      </div>
+      <LampSwitch busy={busy} label="Pull to sign up" busyLabel="Creating account…" />
     </form>
   );
 }
@@ -242,7 +251,7 @@ export function ForgotPasswordForm() {
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-5">
       {problem && <Notice tone="error">{problem}</Notice>}
-      <Field id="email" name="email" type="email" label="Email" autoComplete="email" error={error} required />
+      <Field id="email" name="email" type="email" label="Email" autoComplete="email" error={error} required placeholder="you@example.com" />
       <Button type="submit" busy={busy}>
         {busy ? "Sending…" : "Send reset link"}
       </Button>
