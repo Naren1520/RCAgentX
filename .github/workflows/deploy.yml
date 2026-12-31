@@ -50,7 +50,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: API
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/api/Dockerfile
@@ -63,7 +63,7 @@ jobs:
           cache-to: type=gha,scope=api,mode=max
 
       - name: Relay
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/relay/Dockerfile
@@ -76,7 +76,7 @@ jobs:
           cache-to: type=gha,scope=relay,mode=max
 
       - name: Website
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: apps/web
           push: true
@@ -95,7 +95,7 @@ jobs:
           cache-to: type=gha,scope=web,mode=max
 
       - name: Voice worker
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: apps/voice
           push: true
