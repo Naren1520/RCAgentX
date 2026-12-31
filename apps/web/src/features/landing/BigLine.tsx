@@ -37,15 +37,18 @@ function PocketPhone({ className }: { className: string }) {
 export function BigLine() {
   return (
     <section aria-labelledby="bigline-title" className="overflow-clip border-y-2 border-ink bg-paper">
-      <div className="group relative mx-auto max-w-6xl px-5 pt-32 pb-16 text-center sm:px-8 md:py-28">
-        <DeskLaptop className="sx sx-from-left absolute top-4 -left-6 w-28 -rotate-6 transition-transform duration-300 group-hover:-rotate-12 md:top-10 md:w-44 lg:left-0 lg:w-60" />
-        <PocketPhone className="sx sx-from-right absolute -right-2 w-20 rotate-6 transition-transform duration-300 group-hover:rotate-12 max-md:top-2 md:bottom-8 md:w-32 lg:right-4 lg:w-44" />
+      <div className="group relative mx-auto max-w-6xl px-5 pt-10 pb-14 text-center sm:px-8 md:py-28">
+        {/* A row of their own on a phone; from md up they move out to the sides of the headline. */}
+        <div className="mb-8 flex items-end justify-center gap-8 md:contents">
+          <DeskLaptop className="sx sx-from-left w-40 -rotate-6 transition-transform duration-300 group-hover:-rotate-12 md:absolute md:top-10 md:-left-6 md:w-44 lg:left-0 lg:w-60" />
+          <PocketPhone className="sx sx-from-right w-24 rotate-6 transition-transform duration-300 group-hover:rotate-12 md:absolute md:-right-2 md:bottom-8 md:w-32 lg:right-4 lg:w-44" />
+        </div>
         <h2 id="bigline-title" className="relative flex flex-col gap-2 font-display leading-[0.92] font-extrabold tracking-tight uppercase">
-          <span className={`sx sx-from-left ${word} -rotate-3 text-[length:clamp(1.9rem,7vw,5rem)]`}>Stuck at the desk?</span>
+          <span className={`sx sx-from-left ${word} -rotate-3 text-[length:clamp(1.75rem,7vw,5rem)]`}>Stuck at the desk?</span>
           <span className={`sx sx-from-right ${word} rotate-2 bg-signal px-3 text-[length:clamp(1.3rem,3.6vw,2.4rem)]`}>more like</span>
-          <span className={`sx sx-from-left ${word} -rotate-1 text-[length:clamp(2.6rem,10.5vw,8rem)]`}>out the door</span>
+          <span className={`sx sx-from-left ${word} -rotate-1 text-[length:clamp(2.25rem,10.5vw,8rem)]`}>out the door</span>
         </h2>
-        <p className="sx sx-rise relative mx-auto mt-10 max-w-[54ch] text-lg text-moss">
+        <p className="sx sx-rise relative mx-auto mt-8 max-w-[54ch] text-base text-moss md:mt-10 md:text-lg">
           Agents take an hour to do what you asked, then wait for one yes. RCAgentX brings that question to your phone, so
           the laptop stays put and you do not.
         </p>
